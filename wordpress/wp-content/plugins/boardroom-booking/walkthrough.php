@@ -4,12 +4,12 @@
  *
  * Bookings > Settings > "Booking flow shown to guests":
  *   walkthrough = Hold a Date request, tentative hold, in-person walk-through, price quoted in person.
- *                 The only price on the public side is the price range line.
+ *                 No rental price is shown publicly (Max, Nov 30, 2026: request only, invoice through Stripe).
  *   calendar    = the old flow (prices on the calendar, deposit facts, priced request email).
  *                 Pick it to reinstall the pricing flow exactly as it was in 2.5.90.
  *
- * Staff invoicing and Stripe pay links are not changed in either mode. Legal pages
- * (Terms, Rental Agreement, Privacy) are not changed here; they need Devin's sign-off.
+ * Staff invoicing and Stripe pay links are not changed in either mode. Legal-page rental
+ * rates are removed in this version on staging only; they still need Devin's/Chris's sign-off or Max's OK for production.
  */
 if (!defined('ABSPATH')) exit;
 
@@ -46,7 +46,7 @@ function brb_public_price_range() {
     return 'Starting at ' . brb_public_price_from();
 }
 function brb_walk_price_line() {
-    return brb_public_price_range() . '. We quote your exact price at the walk-through for first-time renters, or when we reach out if you\'ve rented with us before.';
+    return 'We quote your exact price at the walk-through for first-time renters, or when we reach out if you\'ve rented with us before.';
 }
 /*
  * First-time vs returning renters (Max, Nov 25, 2026, 7:07 AM CT, relayed by the Czar):
@@ -77,7 +77,7 @@ function brb_guest_claim_staff_line() {
     return 'Guest claim: I\'ve rented with The Boardroom before. This is the guest\'s own statement. Staff still need to verify it and, if confirmed, mark Returning renter (walk-through not needed).';
 }
 function brb_walk_returning_followup_line() {
-    return 'We\'ll reach out to confirm your hold and the quote, starting at ' . brb_public_price_from() . '.';
+    return 'We\'ll reach out to confirm your hold and the quote.';
 }
 function brb_walk_returning_review_line() {
     return 'Your date is tentatively held. ' . brb_walk_returning_followup_line();
@@ -185,7 +185,7 @@ function brb_walk_steps() {
         'Hold a Date. Pick an open date and send a request. Nothing is charged.',
         'We email you a confirmation and place a tentative hold on your date.',
         brb_walk_first_time_line(),
-        'For a first-time rental, the walk-through is on a weekday, morning (8 AM–12 PM) or afternoon (12–4 PM). We quote your price there, starting at ' . brb_public_price_from() . '.',
+        'For a first-time rental, the walk-through is on a weekday, morning (8 AM–12 PM) or afternoon (12–4 PM). We quote your price there.',
         'Once you\'re ready, we send your invoice to lock in the date.',
     ];
 }

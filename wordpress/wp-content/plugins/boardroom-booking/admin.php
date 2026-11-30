@@ -2053,7 +2053,7 @@ function brb_admin_settings() {
     $groups = [
         'Pricing shown to guests' => [
             ['pricing_mode', 'Booking flow shown to guests', 'select', brb_pricing_modes(), 'Hold a Date + walk-through (Max, Nov 24, 2026): no prices on the calendar or in the request email, a new request places a tentative hold on the date, guests pick a walk-through weekday and morning or afternoon, and staff quote the price in person. Pick the old flow to reinstall the calendar prices and deposit wording exactly as they were. Staff invoices and Stripe pay links work the same in both.'],
-            ['starting_price', 'Starting price ($ per day)', 'text', null, 'Guests see “from” this amount per day. Default 850. Whole dollars (decimals are rounded). The walk-through flow shows it as “Starting at $850+”.'],
+            ['starting_price', 'Starting price ($ per day)', 'text', null, 'Used by the old calendar flow as the “from” amount per day. Default 850. Whole dollars (decimals are rounded). The walk-through flow does not show this amount to guests (Max, Nov 30, 2026).'],
         ],
         'Hours and capacity' => [
             ['min_hours', 'Minimum hours', 'number', null, ''],

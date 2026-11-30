@@ -2,11 +2,11 @@
 /**
  * Plugin Name: Boardroom Booking
  * Description: Self-hosted direct booking for The Boardroom — full-day blocks, availability calendar, agreed prices, approval before payment, blackout dates, and emails.
- * Version: 2.5.100
+ * Version: 2.5.102
  * Author: Boardroom QC LLC
  */
 if (!defined('ABSPATH')) exit;
-define('BRB_VER', '2.5.100');
+define('BRB_VER', '2.5.102');
 function brb_reserve_explainer_steps() {
     if (function_exists('brb_walkthrough_mode') && brb_walkthrough_mode()) return brb_walk_steps();
     return [
@@ -4212,8 +4212,11 @@ function brb_rest_availability($req) {
             'busy' => $busy,
             'day_ok' => (bool) $slot['day_ok'],
             'first_hour' => $slot['first_hour'],
-            'price' => ($walk_mode || $full_price === null) ? '' : brb_whole_money($full_price),
         ];
+        // Walk-through flow (Max, Nov 30, 2026): no public rental price. Omit the field entirely.
+        if (!$walk_mode) {
+            $days[$k]['price'] = $full_price === null ? '' : brb_whole_money($full_price);
+        }
     }
     $response = new WP_REST_Response([
         'month' => $m,
@@ -4377,7 +4380,7 @@ function brb_view_quote() {
         <h3>Your date</h3>
         <p><strong><?php echo esc_html($when); ?></strong><br>Estimated Guests: <?php echo (int) $r['guests']; ?></p>
         <?php if (brb_walkthrough_mode()): ?>
-        <p><strong><?php echo esc_html(brb_public_price_range() . '.'); ?></strong><br>We quote your exact price at the walk-through for first-time renters, or when we reach out if you've rented with us before.</p>
+        <p>We quote your exact price at the walk-through for first-time renters, or when we reach out if you've rented with us before.</p>
         <?php elseif (!empty($q['price_set'])): ?>
         <p><strong>Rental Price: <?php echo esc_html(brb_whole_money($q['total'])); ?> (+deposit)</strong></p>
         <?php else: ?>
@@ -4496,7 +4499,7 @@ function brb_view_confirmation($token) {
       ?>
       <?php elseif (brb_walkthrough_mode()): ?>
       <p><?php echo esc_html((function_exists('brb_guest_says_returning') && brb_guest_says_returning($b))
-          ? ('Price: we\'ll go over the quote when we reach out to confirm your hold, starting at ' . brb_public_price_from())
+          ? 'Price: we\'ll go over the quote when we reach out to confirm your hold'
           : 'Price: quoted at the walk-through for first-time renters, or when we reach out if you\'ve rented with us before'); ?></p>
       <?php else: ?>
       <p>price to be confirmed</p>

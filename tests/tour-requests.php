@@ -72,7 +72,7 @@ $created = [];
 $snapshot = get_option('brb_settings');
 
 try {
-    brb_t(get_option('brb_version') === '2.5.100', 'plugin storage version is 2.5.100');
+    brb_t(get_option('brb_version') === '2.5.102', 'plugin storage version is 2.5.102');
     putenv('BRB_ENV=production');
     $_ENV['BRB_ENV'] = 'production';
     $_SERVER['BRB_ENV'] = 'production';

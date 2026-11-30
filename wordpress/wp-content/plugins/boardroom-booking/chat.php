@@ -1415,7 +1415,7 @@ function brb_chat_tour_text() {
 }
 
 function brb_chat_contact_text() {
-    return 'We\'d love to hear from you. Email boardroomqc@gmail.com or use the Contact form: ' . home_url('/contact/') . '. There is no phone number on this site, and the venue is at ' . brb_venue_address() . '.';
+    return 'We\'d love to hear from you. Email boardroomqc@gmail.com, use the Contact form: ' . home_url('/contact/') . ', or send a Hold a Date request. I don\'t give out a phone number in this chat. The venue is at ' . brb_venue_address() . '.';
 }
 function brb_chat_place_text($with_checks) {
     if ($with_checks) {
@@ -1427,10 +1427,10 @@ function brb_chat_place_text($with_checks) {
 function brb_chat_walk_payment_text($include_checks = false) {
     // 2.5.93: a check question gets the address first; the walk-through line trails and the range is dropped.
     if ($include_checks) return brb_check_sentence() . ' We go over your price and other payment details at the walk-through for first-time renters, or when we reach out if you\'ve rented with us before.' . (brb_chat_detail() ? '' : ' Want more details?');
-    $text = brb_public_price_range() . '. We quote your exact price and go over payment details, including how to pay, at the walk-through for first-time renters, or when we reach out if you\'ve rented with us before. After you approve the quote, we send an invoice. See ' . home_url('/terms/') . '.';
+    $text = 'We quote your exact price and go over payment details, including how to pay, at the walk-through for first-time renters, or when we reach out if you\'ve rented with us before. After you approve the quote, we send an invoice. See ' . home_url('/terms/') . '.';
     if ($include_checks) $text .= ' ' . brb_check_sentence();
     if (brb_chat_detail()) return $text;
-    return brb_public_price_range() . '. We quote your exact price and go over payment details at the walk-through for first-time renters, or when we reach out if you\'ve rented with us before. Want more details?';
+    return 'We quote your exact price and go over payment details at the walk-through for first-time renters, or when we reach out if you\'ve rented with us before. Want more details?';
 }
 function brb_chat_cancel_text() {
     if (function_exists('brb_walkthrough_mode') && brb_walkthrough_mode()) {
