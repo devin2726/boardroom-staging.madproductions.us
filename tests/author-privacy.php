@@ -1,6 +1,6 @@
 <?php
 /**
- * 2.5.104 author-archive privacy. Run with wp eval-file. Fake data only
+ * 2.5.105 author-archive privacy. Run with wp eval-file. Fake data only
  * (example.com emails, "AP Test" names). Does not rename or delete existing users.
  */
 if (!defined('ABSPATH')) {
@@ -82,7 +82,7 @@ $created_posts = [];
 $created_pages = [];
 
 try {
-    brb_t(defined('BRB_VER') && BRB_VER === '2.5.104', 'BRB_VER is 2.5.104');
+    brb_t(defined('BRB_VER') && BRB_VER === '2.5.105', 'BRB_VER is 2.5.105');
     brb_t(function_exists('brb_is_public_author_request') && function_exists('brb_strip_author_urls_from_schema'), 'author-privacy functions are loaded');
 
     wp_set_current_user(0);

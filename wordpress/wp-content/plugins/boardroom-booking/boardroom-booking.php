@@ -2,18 +2,18 @@
 /**
  * Plugin Name: Boardroom Booking
  * Description: Self-hosted direct booking for The Boardroom — full-day blocks, availability calendar, agreed prices, approval before payment, blackout dates, and emails.
- * Version: 2.5.104
+ * Version: 2.5.105
  * Author: Boardroom QC LLC
  */
 if (!defined('ABSPATH')) exit;
-define('BRB_VER', '2.5.104');
+define('BRB_VER', '2.5.105');
 function brb_reserve_explainer_steps() {
     if (function_exists('brb_walkthrough_mode') && brb_walkthrough_mode()) return brb_walk_steps();
     return [
         'Pick a date. Prices are on the calendar.',
         'Send a request. No charge yet.',
         'We approve it and email a payment link.',
-        'Within 1 day of signing, pay 50% of the invoice. That booking deposit holds the date.',
+        'A 50% booking deposit is due on the Stripe invoice we send you. That booking deposit holds the date.',
         'Pay the remaining balance no later than 7 days before your event.',
     ];
 }

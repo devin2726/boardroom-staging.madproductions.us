@@ -2,7 +2,7 @@
 if (!defined('ABSPATH')) exit;
 
 function brb_cancellation_summary() {
-    return 'Bookings are subject to approval. No payment is due until the request is approved. The owner may decline any request. A request does not hold the date. Your date is reserved once your deposit is received. The deposit (50% of the agreed total) holds the date. It is refundable if the Owner receives written cancellation 60 or more days before the event, less any non-refundable processing charges (including the 3% card processing fee) and costs already incurred. It is not refundable if cancellation is received less than 60 days before the event. Make checks payable to Boardroom QC LLC. Mail or drop off checks at the office: 2212 37th Street, Moline, IL 61265. You can pay by check or in person, or online by card with a 3% processing fee once the request is approved. The card processing fee is non-refundable. Under the Rental Agreement, 50% of the invoice is due within 1 day after signing unless the Owner agrees otherwise in writing. The remaining balance is due no later than 7 days before the event. The signed Rental Agreement controls if it differs from this summary.';
+    return 'Bookings are subject to approval. No payment is due until the request is approved. The owner may decline any request. A request does not hold the date. Your date is reserved once your deposit is received. The deposit (50% of the agreed total) holds the date. It is refundable if the Owner receives written cancellation 60 or more days before the event, less any non-refundable processing charges (including the 3% card processing fee) and costs already incurred. It is not refundable if cancellation is received less than 60 days before the event. Make checks payable to Boardroom QC LLC. Mail or drop off checks at the office: 2212 37th Street, Moline, IL 61265. You can pay by check or in person, or online by card with a 3% processing fee once the request is approved. The card processing fee is non-refundable. Under the Rental Agreement, a 50% booking deposit is due on the Stripe invoice we send you. The remaining balance is due no later than 7 days before the event. The signed Rental Agreement controls if it differs from this summary.';
 }
 
 function brb_policy_needs_refresh($text) {
@@ -46,7 +46,7 @@ function brb_terms_html() {
 
 <h2>3. Payment and booking deposit</h2>
 <ul>
-<li>Within 1 day of signing: 50% of your invoice. This booking deposit holds your date. A request alone doesn't.</li>
+<li>A 50% booking deposit is due on the Stripe invoice we send you. This booking deposit holds your date. A request alone doesn't.</li>
 <li>The remaining balance is due no later than 7 days before your event.</li>
 <li>Before your event starts, all rental amounts must be paid.</li>
 <li>Sales tax is included in the price.</li>
@@ -139,7 +139,7 @@ function brb_terms_html() {
 <ol>
 <li>You request a date on our Book page. A request does not hold the date.</li>
 <li>We review the request and may approve or decline it. No payment is due until it is approved.</li>
-<li>Once approved, a booking deposit of 50% of the invoice is due within 1 day of signing. That deposit holds your date.</li>
+<li>Once approved, a 50% booking deposit is due on the Stripe invoice we send you. That deposit holds your date.</li>
 <li>The remaining balance is due no later than 7 days before your event.</li>
 <li>You can pay by check or in person, or online by card with a 3% processing fee. Make checks payable to Boardroom QC LLC. Mail or drop off checks at the office: 2212 37th Street, Moline, IL 61265.</li>
 </ol>
@@ -148,7 +148,7 @@ function brb_terms_html() {
 <h2>The signed agreement controls</h2>
 <p>This page is a friendly summary. If anything here differs from your signed <a href="/rental-agreement/">Rental Agreement</a>, the agreement controls.</p>
 <p>Questions? We're happy to help. <a href="/contact/">Get in touch</a>.</p>
-<p class="updated">Last updated: November 16, 2026</p>
+<p class="updated">Last updated: December 1, 2026</p>
 <p>The Boardroom QC · 2220 37th Street, Moline, IL 61265 · <a href="https://maps.app.goo.gl/nVqUsGTcy48nPzc18" rel="noopener noreferrer">Get directions</a></p>
 TERMS_HTML;
     return $html;
@@ -214,7 +214,7 @@ NOW, THEREFORE, in consideration of the mutual promises and covenants stated her
 
 2. Access, Keys, and Codes. Owner may provide Renter with one (1) key, access code, or other entry method as deemed necessary by Owner. Renter shall safeguard all keys, codes, and access credentials, shall not duplicate or share them except with approved event representatives, and shall return all physical access items immediately at the end of the Rental Period. Renter is responsible for all costs related to lost keys, rekeying, lock changes, code changes, or unauthorized access caused by Renter or Renter's guests, invitees, vendors, contractors, agents, or representatives.
 
-3. Payment, Booking Deposit, and Fees. Before the beginning of the Rental Period, Renter shall pay all rental fees and any other charges stated by Owner. Unless Owner agrees otherwise in writing, Renter must pay a booking deposit of fifty percent (50%) of the invoice within one (1) day after signing this Agreement. That booking deposit holds the date. It is refundable if the Owner receives written cancellation sixty (60) or more days before the event, less any non-refundable processing charges (including the 3% card processing fee) and costs already incurred. It is not refundable if cancellation is received less than sixty (60) days before the event. A request does not reserve the date until the booking deposit is received. The remaining balance is due no later than seven (7) days before the event. Owner quotes the rental price and confirms the final price in writing. Sales tax is included in the price. A cleaning fee may be applied if the Venue is left dirty or damaged, as provided in Sections 10 and 11. Renter may pay by check, in person, or online by card once the request is approved. Card payments add a 3% processing fee on top of the amount paid, and that fee is not refundable. Checks shall be payable to Boardroom QC LLC and may be mailed or dropped off at the office of Boardroom QC LLC, 2212 37th Street, Moline, IL 61265. Failure to timely pay may result in cancellation of the reservation without further notice.
+3. Payment, Booking Deposit, and Fees. Before the beginning of the Rental Period, Renter shall pay all rental fees and any other charges stated by Owner. Unless Owner agrees otherwise in writing, Renter must pay a booking deposit of fifty percent (50%) of the invoice on the Stripe invoice Owner sends. That booking deposit holds the date. It is refundable if the Owner receives written cancellation sixty (60) or more days before the event, less any non-refundable processing charges (including the 3% card processing fee) and costs already incurred. It is not refundable if cancellation is received less than sixty (60) days before the event. A request does not reserve the date until the booking deposit is received. The remaining balance is due no later than seven (7) days before the event. Owner quotes the rental price and confirms the final price in writing. Sales tax is included in the price. A cleaning fee may be applied if the Venue is left dirty or damaged, as provided in Sections 10 and 11. Renter may pay by check, in person, or online by card once the request is approved. Card payments add a 3% processing fee on top of the amount paid, and that fee is not refundable. Checks shall be payable to Boardroom QC LLC and may be mailed or dropped off at the office of Boardroom QC LLC, 2212 37th Street, Moline, IL 61265. Failure to timely pay may result in cancellation of the reservation without further notice.
 
 4. Occupancy, Conduct, and Supervision. The Venue shall not be occupied by more than 80 guests unless the event is an open house or a graduation party, in which case guests may come and go above that number, or Owner gives written approval for a different limit. The minimum host age is 25 for every booking. Renter shall be present or shall designate a responsible adult representative who is present during the entire event. Renter is solely responsible for supervising all guests, invitees, children, vendors, contractors, and any other persons entering the Venue during the Rental Period. Pets are not permitted. Service animals as defined by the ADA are welcome and must remain leashed or under the handler's control at all times. Emotional support animals and pets are not service animals. Renter is responsible for any damage or cleanup caused by an animal.
 
@@ -286,7 +286,7 @@ Rental Date: __________________________________
 
 Facility Event Space Rental Agreement | The Boardroom QC | 2220 37th Street, Moline, IL 61265
 
-Last updated: November 16, 2026
+Last updated: December 1, 2026
 AGREEMENT_BODY;
     $html = '<p class="noprint"><button type="button" class="btn" onclick="window.print()">Print this agreement</button></p>';
     foreach (preg_split("/\n\s*\n/", trim($raw)) as $part) {

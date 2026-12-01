@@ -36,7 +36,7 @@ function brb_tf_reply($q, $more = false) {
 $saved_opt = get_option('brb_settings');
 $saved_ver = get_option('brb_version');
 try {
-    brb_t(BRB_VER === '2.5.104' && version_compare(BRB_VER, '2.5.80', '>'), 'plugin version is 2.5.104');
+    brb_t(BRB_VER === '2.5.105' && version_compare(BRB_VER, '2.5.80', '>'), 'plugin version is 2.5.105');
     brb_t(function_exists('br_ver') && br_ver() === '1.2.53' && strpos((string) file_get_contents(get_template_directory() . '/style.css', false, null, 0, 400), 'Version: 1.2.53') !== false, 'theme version is 1.2.53 (after 1.2.51) in br_ver() and style.css');
 
     $seo_check = br_seo_pages();
@@ -137,8 +137,8 @@ try {
     brb_t(strpos($surfaces['terms page'], 'no later than 7 days before your event') !== false && strpos($surfaces['rental agreement'], 'no later than seven (7) days before the event') !== false && strpos($surfaces['faq page'], 'no later than 7 days before the event') !== false && strpos($surfaces['book page facts strip'], 'Balance Due 7 Days Before') !== false && strpos($surfaces['cancellation summary'], 'no later than 7 days before the event') !== false, 'the balance is due 7 days before the event everywhere it is stated');
     brb_t(strpos($surfaces['terms page'], 'Book at least 48 hours ahead.') !== false && strpos($surfaces['book page facts strip'], 'Book 48 Hours Ahead') !== false && brb_notice_hours() === 48, 'the 48-hour booking notice is kept');
     brb_t(strpos($surfaces['terms page'], 'Out by 11:30 PM') !== false && strpos($surfaces['rental agreement'], '11:30 PM') !== false, 'the 11:30 PM cutoff is kept');
-    brb_t(strpos($surfaces['terms page'], 'Last updated: November 16, 2026') !== false && strpos($surfaces['rental agreement'], 'Last updated: November 16, 2026') !== false && stripos($surfaces['terms page'] . $surfaces['rental agreement'], 'review draft') === false && stripos($surfaces['terms page'] . $surfaces['rental agreement'], 'not live') === false, 'both legal pages say Last updated: November 16, 2026 with no draft marker');
-    brb_t(strpos($surfaces['terms page'], 'Within 1 day of signing: 50% of your invoice.') !== false && strpos($surfaces['book page facts strip'], '50% Holds Your Date') !== false, 'the 50% booking deposit stays');
+    brb_t(strpos($surfaces['terms page'], 'Last updated: December 1, 2026') !== false && strpos($surfaces['rental agreement'], 'Last updated: December 1, 2026') !== false && stripos($surfaces['terms page'] . $surfaces['rental agreement'], 'review draft') === false && stripos($surfaces['terms page'] . $surfaces['rental agreement'], 'not live') === false, 'both legal pages say Last updated: December 1, 2026 with no draft marker');
+    brb_t(strpos($surfaces['terms page'], 'A 50% booking deposit is due on the Stripe invoice we send you.') !== false && strpos($surfaces['terms page'], 'within 1 day') === false && strpos($surfaces['book page facts strip'], '50% Holds Your Date') !== false, 'the 50% booking deposit is due on the Stripe invoice, with no day count');
 
     // ---- addresses: venue 2220, office 2212 for checks and notices only
     brb_t(strpos($surfaces['terms page'], 'The venue is at 2220 37th Street, Moline, IL 61265.') !== false && strpos($surfaces['terms page'], 'Mail or drop off checks at the office: 2212 37th Street, Moline, IL 61265.') !== false, 'terms: venue 2220, checks to the office at 2212');

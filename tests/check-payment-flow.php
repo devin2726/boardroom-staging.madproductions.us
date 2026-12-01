@@ -48,7 +48,7 @@ add_filter('pre_wp_mail', function ($short, $atts) {
 $GLOBALS['brb_mails'] = [];
 
 try {
-    brb_t(get_option('brb_version') === '2.5.104', 'plugin storage version is 2.5.104');
+    brb_t(get_option('brb_version') === '2.5.105', 'plugin storage version is 2.5.105');
     $cc_settings = get_option('brb_settings');
     if (!is_array($cc_settings)) $cc_settings = [];
     $cc_before = (string) ($cc_settings['inquiry_cc'] ?? '');
@@ -926,8 +926,8 @@ try {
         'Balloons, yes' => $terms_html,
         'Wall tape' => $terms_html,
         'Sales tax is included in the price.' => $terms_html,
-        'Last updated: November 16, 2026' => $terms_html,
-        'Last updated: November 16, 2026' => $agreement_html,
+        'Last updated: December 1, 2026' => $terms_html,
+        'Last updated: December 1, 2026' => $agreement_html,
         'Pets are not permitted. Service animals as defined by the ADA are welcome' => $terms_html,
         '60 or more days before your event' => $terms_html,
         'what Boardroom QC LLC, doing business as The Boardroom QC' => $privacy_html,

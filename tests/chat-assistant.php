@@ -38,7 +38,7 @@ function brb_chat_reply($text, $history = []) {
 }
 
 try {
-    brb_t(get_option('brb_version') === '2.5.104', 'plugin storage version is 2.5.104');
+    brb_t(get_option('brb_version') === '2.5.105', 'plugin storage version is 2.5.105');
     putenv('BRB_ENV=production');
     $_ENV['BRB_ENV'] = 'production';
     $_SERVER['BRB_ENV'] = 'production';
@@ -234,7 +234,7 @@ try {
     update_option('brb_settings', $saved);
 
     $pay = brb_chat_reply('How do I pay the deposit?');
-    brb_t(strpos($pay, 'The deposit is 50% of the agreed total, due within 1 day of signing. Want more details?') === 0 && strpos($pay, '60 or more days') === false && strpos($pay, '2212') === false && strpos($pay, 'not a binding commitment') === false && stripos($pay, 'Stripe') === false, 'the deposit answer is short and skips the check address');
+    brb_t(strpos($pay, 'The deposit is 50% of the agreed total, due on the Stripe invoice we send you. Want more details?') === 0 && strpos($pay, '60 or more days') === false && strpos($pay, '2212') === false && strpos($pay, 'not a binding commitment') === false && stripos($pay, 'within 1 day') === false, 'the deposit answer is short, due on the Stripe invoice, and skips the check address');
     $pay_more = brb_chat_reply('yes', [['role' => 'user', 'text' => 'How do I pay the deposit?']]);
     brb_t(strpos($pay_more, '60 or more days before the event') !== false && strpos($pay_more, 'less than 60 days before the event') !== false && strpos($pay_more, '2212') === false && strpos($pay_more, 'not a binding commitment') === false, 'the deposit follow-up includes the cancellation window');
     $checks = brb_chat_reply('Where do I mail a check?');

@@ -1337,7 +1337,7 @@ function brb_chat_payment_text($include_checks = false) {
     // 2.5.91: walk-through flow. No deposit percent, due time or card-fee figure; payment is covered at the in-person quote.
     if (function_exists('brb_walkthrough_mode') && brb_walkthrough_mode()) return brb_chat_walk_payment_text($include_checks);
     $fee = brb_fee_percent_label();
-    $text = brb_guest_review_line() . ' The deposit is 50% of the agreed total. It is due within 1 day of signing. Pay by check, in person, or by card once approved. It is refundable if written cancellation is received 60 or more days before the event, less the non-refundable ' . $fee . ' card processing fee and costs already incurred. It is not refundable if cancellation is received less than 60 days before the event. See ' . home_url('/terms/') . '.';
+    $text = brb_guest_review_line() . ' The deposit is 50% of the agreed total. It is due on the Stripe invoice we send you. Pay by check, in person, or by card once approved. It is refundable if written cancellation is received 60 or more days before the event, less the non-refundable ' . $fee . ' card processing fee and costs already incurred. It is not refundable if cancellation is received less than 60 days before the event. See ' . home_url('/terms/') . '.';
     if ($include_checks) {
         $text .= ' ' . brb_check_sentence();
     }
@@ -1364,7 +1364,7 @@ function brb_chat_payment_text($include_checks = false) {
         return 'You can pay by check, in person, or by card once you are approved. Want more details?';
     }
     $card = brb_stripe_enabled() ? ' Stripe adds a ' . $fee . ' card fee.' : '';
-    return 'The deposit is 50% of the agreed total, due within 1 day of signing.' . $card . ' Want more details?';
+    return 'The deposit is 50% of the agreed total, due on the Stripe invoice we send you.' . $card . ' Want more details?';
 }
 
 function brb_chat_party_line() {

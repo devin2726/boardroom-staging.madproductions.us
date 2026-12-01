@@ -1,6 +1,6 @@
 <?php
 /**
- * Spam filter 2.5.104. Run with wp eval-file. Fake data only; no real guest records, no outbound mail.
+ * Spam filter 2.5.105. Run with wp eval-file. Fake data only; no real guest records, no outbound mail.
  */
 if (!defined('ABSPATH')) {
     fwrite(STDERR, "Load this with wp eval-file\n");
@@ -37,8 +37,8 @@ try {
     $_SERVER['BRB_ENV'] = 'production';
     if (function_exists('brb_install')) brb_install();
 
-    brb_t(defined('BRB_VER') && BRB_VER === '2.5.104', 'BRB_VER is 2.5.104');
-    brb_t(get_option('brb_version') === '2.5.104', 'plugin storage version is 2.5.104');
+    brb_t(defined('BRB_VER') && BRB_VER === '2.5.105', 'BRB_VER is 2.5.105');
+    brb_t(get_option('brb_version') === '2.5.105', 'plugin storage version is 2.5.105');
     brb_t((string) brb_opt('spam_captcha') === '' && (string) brb_opt('spam_captcha_site_key') === '' && (string) brb_opt('spam_captcha_secret') === '', 'CAPTCHA is off by default and ships with no keys');
     brb_t(brb_spam_captcha_provider() === '', 'CAPTCHA provider stays off when keys are empty');
 
