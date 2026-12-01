@@ -217,6 +217,10 @@ try {
         'company' => '',
         'brb_ts' => $aged,
     ];
+    if (function_exists('brb_walkthrough_mode') && brb_walkthrough_mode()) {
+        $book_human['walk_days'] = ['wed'];
+        $book_human['walk_window'] = ['morning'];
+    }
     $GLOBALS['brb_mails'] = [];
     delete_transient(brb_spam_rate_key('book'));
     $book = brb_process_public_booking($book_human);
