@@ -70,7 +70,7 @@ $created = [];
 $snapshot = get_option('brb_settings');
 
 try {
-    brb_t(get_option('brb_version') === '2.5.90', 'plugin storage version is 2.5.90');
+    brb_t(get_option('brb_version') === '2.5.103', 'plugin storage version is 2.5.103');
     putenv('BRB_ENV=production');
     $_ENV['BRB_ENV'] = 'production';
     $_SERVER['BRB_ENV'] = 'production';
@@ -299,7 +299,7 @@ try {
 
     $html = brb_tour_form();
     brb_t(strpos($html, 'id="tour"') === false && strpos($html, '#tour') === false && stripos($html, 'Schedule a tour') === false, 'the form is not a schedule-a-tour section');
-    brb_t(strpos($html, 'name="company"') !== false && strpos($html, 'name="_brb_tour"') !== false, 'the form has a honeypot and a nonce');
+    brb_t(strpos($html, 'name="company"') !== false && strpos($html, 'name="_brb_tour"') !== false && strpos($html, 'name="brb_ts"') !== false, 'the form has a honeypot, a nonce, and a timing token');
     brb_t(strpos($html, 'name="phone"') === false && stripos($html, 'tel:') === false, 'the inquiry form has no phone field');
     brb_t(strpos($html, "What's this about") === false && strpos($html, 'name="topic"') === false && strpos($html, 'Tour the venue') === false, 'the contact form has no topic menu');
     brb_t(strpos($html, 'Preferred Dates') !== false && strpos($html, 'type="date"') !== false && strpos($html, 'name="preferred"') !== false && strpos($html, 'name="message"') !== false && strpos($html, 'type="time"') === false && strpos($html, 'datetime-local') === false && stripos($html, 'or time') === false, 'the preferred field is a date and does not ask for a time');

@@ -2,11 +2,11 @@
 /**
  * Plugin Name: Boardroom Booking
  * Description: Self-hosted direct booking for The Boardroom — full-day blocks, availability calendar, agreed prices, approval before payment, blackout dates, and emails.
- * Version: 2.5.90
+ * Version: 2.5.103
  * Author: Boardroom QC LLC
  */
 if (!defined('ABSPATH')) exit;
-define('BRB_VER', '2.5.90');
+define('BRB_VER', '2.5.103');
 function brb_reserve_explainer_steps() {
     return [
         'Pick a date. Prices are on the calendar.',
@@ -57,6 +57,7 @@ define('BRB_MAPS_URL', 'https://maps.app.goo.gl/nVqUsGTcy48nPzc18');
 define('BRB_MAPS_LAT', '41.4913116');
 define('BRB_MAPS_LNG', '-90.4820481');
 require_once __DIR__ . '/legal-content.php';
+require_once __DIR__ . '/spam-filter.php';
 require_once __DIR__ . '/tour.php';
 require_once __DIR__ . '/stripe.php';
 require_once __DIR__ . '/chat.php';
@@ -196,6 +197,9 @@ function brb_defaults() {
         'ga_property_id' => '',
         'weekly_summary' => '0',
         'weekly_summary_emails' => '',
+        'spam_captcha' => '',
+        'spam_captcha_site_key' => '',
+        'spam_captcha_secret' => '',
     ];
 }
 function brb_legacy_keys() {
@@ -3591,6 +3595,8 @@ function brb_insert_booking($r, $q, $guest, $source = 'online', $notify = true, 
 }
 function brb_process_public_booking($post) {
     if (!brb_public_writes_open()) return new WP_Error('staging', brb_staging_guest_message());
+    $spam = brb_spam_guard($post, 'book');
+    if (is_wp_error($spam)) return $spam;
     if (empty($post['policy'])) return new WP_Error('policy', 'Please agree to the Terms, the Rental Agreement and the Privacy Policy.');
     $r = brb_build_range($post);
     if (is_wp_error($r)) return $r;
@@ -3606,7 +3612,7 @@ function brb_process_public_booking($post) {
     $blocked = brb_chat_safety_text_error($about);
     if ($blocked) return $blocked;
     $q = brb_quote($r);
-    return brb_insert_booking($r, $q, [
+    $created = brb_insert_booking($r, $q, [
         'name' => $name,
         'email' => $email,
         'phone' => $phone,
@@ -3620,6 +3626,7 @@ function brb_process_public_booking($post) {
         'host_age' => $screen['host_age'],
         'event_about' => $screen['event_about'],
     ], 'online', true, true);
+    return $created;
 }
 add_action('admin_post_nopriv_brb_book', 'brb_handle_book');
 add_action('admin_post_brb_book', 'brb_handle_book');
@@ -3630,8 +3637,15 @@ function brb_handle_book() {
         wp_safe_redirect(add_query_arg('br_err', rawurlencode($m), $back));
         exit;
     };
+    $rate = brb_spam_rate_error('book');
+    if ($rate) $fail($rate->get_error_message());
     $result = brb_process_public_booking(wp_unslash($_POST));
+    if (is_wp_error($result) && $result->get_error_code() === 'spam') {
+        wp_safe_redirect(add_query_arg('br_received', '1', brb_book_url()));
+        exit;
+    }
     if (is_wp_error($result) || !$result) $fail(is_wp_error($result) ? $result->get_error_message() : 'Could not save the booking. Please try again.');
+    brb_spam_rate_bump('book');
     wp_safe_redirect(add_query_arg('br_token', $result->token, brb_book_url()));
     exit;
 }
@@ -4169,12 +4183,13 @@ function brb_home_calendar_html() {
 add_shortcode('boardroom_booking', function () {
     brb_enqueue_public_calendar();
     ob_start();
-    echo '<div class="brb' . (!empty($_GET['br_token']) ? ' brb-status' : '') . '">';
-    if (empty($_GET['br_token'])) echo brb_how_booking_works_html();
+    echo '<div class="brb' . ((!empty($_GET['br_token']) || !empty($_GET['br_received'])) ? ' brb-status' : '') . '">';
+    if (empty($_GET['br_token']) && empty($_GET['br_received'])) echo brb_how_booking_works_html();
     if (!empty($_GET['br_err'])) echo '<div class="brb-alert brb-err">' . esc_html(wp_unslash($_GET['br_err'])) . '</div>';
     if (!empty($_GET['br_addon'])) brb_view_addon(sanitize_text_field(wp_unslash($_GET['br_addon'])));
     elseif (!empty($_GET['br_pay'])) brb_view_pay(sanitize_text_field(wp_unslash($_GET['br_pay'])), sanitize_text_field(wp_unslash($_GET['br_sig'] ?? '')));
     elseif (!empty($_GET['br_token'])) brb_view_confirmation(sanitize_text_field(wp_unslash($_GET['br_token'])));
+    elseif (!empty($_GET['br_received'])) brb_view_spam_quiet_thanks();
     elseif (!empty($_GET['date']) && brb_public_date_is_open(sanitize_text_field(wp_unslash($_GET['date'])))) brb_view_quote();
     else brb_view_select();
     echo '</div>';
@@ -4268,7 +4283,7 @@ function brb_view_quote() {
       <?php else: ?>
       <form class="brb-card brb-guest" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
         <h3>Guest details</h3>
-        <input type="hidden" name="action" value="brb_book"><?php wp_nonce_field('brb_book', '_brb');
+        <input type="hidden" name="action" value="brb_book"><?php wp_nonce_field('brb_book', '_brb'); echo brb_spam_fields_html();
         foreach (['date', 'type', 'guests'] as $k) {
             if (isset($in[$k])) printf('<input type="hidden" name="%s" value="%s">', esc_attr($k), esc_attr($in[$k]));
         } ?>

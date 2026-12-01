@@ -140,9 +140,13 @@ function brb_tour_recipients() {
 function brb_tour_submit($input) {
     if (!is_array($input)) $input = [];
     if (!brb_public_writes_open()) return new WP_Error('staging', brb_staging_guest_message());
-    if (trim((string) ($input['company'] ?? '')) !== '') return new WP_Error('spam', 'Ignored.');
+    $spam = brb_spam_guard($input, 'contact');
+    if (is_wp_error($spam)) return $spam;
     $block = brb_tour_rate_block();
-    if ($block !== '') return new WP_Error($block, $block === 'soon' ? 'Please wait a moment and try the form again.' : 'Please wait a little while and try again.');
+    if ($block !== '') {
+        brb_spam_log('contact', 'rate');
+        return new WP_Error($block, $block === 'soon' ? 'Please wait a moment and try the form again.' : 'Please wait a little while and try again.');
+    }
 
     $name = sanitize_text_field((string) ($input['name'] ?? ''));
     $raw_email = trim((string) ($input['email'] ?? ''));
@@ -345,6 +349,7 @@ function brb_tour_form() {
     echo '<input type="hidden" name="action" value="brb_tour">';
     wp_nonce_field('brb_tour', '_brb_tour');
     echo '<label class="hp">Company<input name="company" tabindex="-1" autocomplete="off"></label>';
+    echo brb_spam_fields_html(false);
     echo '<label>Name*<input name="name" required maxlength="190" autocomplete="name"></label>';
     echo '<label>Email*<input type="email" name="email" required maxlength="190" autocomplete="email"></label>';
     echo '<label>Preferred Dates<input type="date" name="preferred"></label>';
@@ -368,7 +373,7 @@ function brb_tour_post() {
     $result = brb_tour_submit(wp_unslash($_POST));
     if (is_wp_error($result)) {
         $code = $result->get_error_code();
-        if ($code === 'spam') brb_tour_redirect('');
+        if ($code === 'spam') brb_tour_redirect('ok');
         if (!brb_tour_message($code)) $code = 'missing';
         brb_tour_redirect($code);
     }
@@ -408,6 +413,11 @@ function brb_admin_tours() {
     if (!current_user_can('manage_options')) return;
     $id = isset($_GET['id']) ? (int) $_GET['id'] : 0;
     echo '<div class="wrap"><h1>Inquiries</h1>';
+    $spam_n = 0;
+    foreach (brb_spam_log_entries() as $row) {
+        if (is_array($row) && (int) ($row['t'] ?? 0) >= time() - (7 * DAY_IN_SECONDS)) $spam_n++;
+    }
+    echo '<p>Spam filter: ' . (int) $spam_n . ' blocked in the last 7 days (counts and reasons only; no guest details). See <a href="' . esc_url(admin_url('admin.php?page=brb-settings')) . '">Booking Settings</a>.</p>';
     echo '<p>An inquiry stays in this list until you open it and delete it.</p>';
     if (!empty($_GET['brb_note'])) echo '<div class="notice notice-info"><p>' . esc_html(wp_unslash($_GET['brb_note'])) . '</p></div>';
     if ($id) brb_admin_tour_detail($id);

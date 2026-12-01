@@ -453,6 +453,9 @@
       event_type: data.get('event_type') || '',
       note: data.get('note') || '',
       consent: lead.querySelector('[name="consent"]').checked ? '1' : '',
+      brb_ts: data.get('brb_ts') || '',
+      'cf-turnstile-response': data.get('cf-turnstile-response') || '',
+      'g-recaptcha-response': data.get('g-recaptcha-response') || '',
       turns: turns.slice(-12)
     };
     fetch(BRB_CHAT.leadEndpoint, {
