@@ -546,6 +546,54 @@ function brb_spam_kept_value($fields, $key, $default = '') {
     return (string) $fields[$key];
 }
 
+function brb_spam_is_keep_request() {
+    if (empty($_GET['brb_keep'])) return false;
+    $token = preg_replace('/[^a-zA-Z0-9]/', '', (string) wp_unslash($_GET['brb_keep']));
+    return $token !== '';
+}
+
+function brb_spam_keep_disable_cache() {
+    if (!defined('DONOTCACHEPAGE')) define('DONOTCACHEPAGE', true);
+    if (!defined('DONOTCACHEOBJECT')) define('DONOTCACHEOBJECT', true);
+    if (!defined('DONOTCACHEDB')) define('DONOTCACHEDB', true);
+}
+
+function brb_spam_keep_cache_control() {
+    return 'no-store, private';
+}
+
+function brb_spam_keep_send_headers() {
+    if (!brb_spam_is_keep_request()) return;
+    brb_spam_keep_disable_cache();
+    if (headers_sent()) return;
+    nocache_headers();
+    header('Cache-Control: ' . brb_spam_keep_cache_control());
+    header('X-Robots-Tag: noindex, nofollow, noarchive');
+}
+
+function brb_spam_keep_wp_robots($robots) {
+    if (!brb_spam_is_keep_request()) return $robots;
+    if (!is_array($robots)) $robots = [];
+    unset($robots['index'], $robots['follow'], $robots['max-image-preview'], $robots['max-snippet'], $robots['max-video-preview']);
+    $robots['noindex'] = true;
+    $robots['nofollow'] = true;
+    $robots['noarchive'] = true;
+    return $robots;
+}
+
+add_action('init', function () {
+    if (brb_spam_is_keep_request()) brb_spam_keep_disable_cache();
+}, 0);
+add_action('send_headers', 'brb_spam_keep_send_headers', 0);
+add_action('template_redirect', 'brb_spam_keep_send_headers', 0);
+add_filter('wp_robots', 'brb_spam_keep_wp_robots', PHP_INT_MAX);
+add_filter('wpseo_robots', function ($robots) {
+    return brb_spam_is_keep_request() ? 'noindex, nofollow' : $robots;
+}, 999);
+add_filter('wpseo_robots_array', function ($robots) {
+    return brb_spam_keep_wp_robots(is_array($robots) ? $robots : []);
+}, 999);
+
 function brb_spam_hold_cron_hook() {
     return 'brb_cron_spam_hold';
 }

@@ -375,6 +375,21 @@ try {
     $keep_log = wp_json_encode(brb_spam_log_entries());
     brb_t(strpos($keep_log, 'keep-guest@example.com') === false && strpos($keep_log, 'Please keep this birthday question.') === false, 'the spam log does not store kept guest fields');
 
+    brb_t(has_action('template_redirect', 'brb_spam_keep_send_headers') === 0 && has_action('send_headers', 'brb_spam_keep_send_headers') === 0, 'keep-request cache headers are sent on send_headers and template_redirect');
+    $plain_robots = brb_spam_keep_wp_robots(['index' => true, 'follow' => true]);
+    brb_t(empty($plain_robots['noindex']) && !empty($plain_robots['index']), 'a normal form page is not noindexed');
+    $_GET['brb_keep'] = 'HeaderTestToken12ab';
+    brb_t(brb_spam_is_keep_request(), 'a keep query string is detected without reading the transient');
+    brb_spam_keep_disable_cache();
+    brb_t(defined('DONOTCACHEPAGE') && DONOTCACHEPAGE && defined('DONOTCACHEOBJECT') && DONOTCACHEOBJECT && defined('DONOTCACHEDB') && DONOTCACHEDB, 'DONOTCACHEPAGE, DONOTCACHEOBJECT, and DONOTCACHEDB are set on a keep request');
+    $cc = brb_spam_keep_cache_control();
+    brb_t($cc === 'no-store, private' || (strpos($cc, 'no-store') !== false && strpos($cc, 'private') !== false), 'the keep page Cache-Control is no-store, private');
+    $keep_robots = apply_filters('wp_robots', ['index' => true, 'follow' => true]);
+    brb_t(!empty($keep_robots['noindex']) && !empty($keep_robots['nofollow']) && !empty($keep_robots['noarchive']) && empty($keep_robots['index']), 'a keep request is noindexed');
+    brb_t(apply_filters('wpseo_robots', 'index, follow') === 'noindex, nofollow', 'Yoast also noindexes a keep request');
+    unset($_GET['brb_keep']);
+    brb_t(!brb_spam_is_keep_request(), 'clearing the keep query string ends the keep request');
+
     if ($user) {
         $_GET = [];
         ob_start();
