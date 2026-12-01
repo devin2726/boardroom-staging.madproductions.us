@@ -248,14 +248,14 @@ try {
 
     $html = brb_tour_form();
     $hp_name = brb_spam_honeypot_name();
-    brb_t(strpos($html, 'name="brb_ts"') !== false && strpos($html, 'name="' . $hp_name . '"') !== false && strpos($html, 'autocomplete="new-password"') !== false, 'the contact form includes the token and the renamed honeypot');
+    brb_t(strpos($html, 'name="brb_ts"') !== false && strpos($html, 'name="' . $hp_name . '"') !== false, 'the contact form includes the token and the renamed honeypot');
     preg_match('/<input[^>]*name="' . preg_quote($hp_name, '/') . '"[^>]*>/', $html, $hp_tag);
     $hp_tag = $hp_tag[0] ?? '';
-    brb_t(strpos($html, 'name="company"') === false && strpos($html, '>Company<') === false && $hp_tag !== '' && strpos($hp_tag, 'autocomplete="new-password"') !== false && strpos($hp_tag, 'autocomplete="off"') === false, 'the contact honeypot is not named or labeled Company and uses autocomplete=new-password');
+    brb_t(strpos($html, 'name="company"') === false && strpos($html, '>Company<') === false && $hp_tag !== '' && strpos($hp_tag, 'type="text"') !== false && strpos($hp_tag, 'autocomplete="off"') !== false && strpos($hp_tag, 'autocomplete="new-password"') === false && strpos($hp_tag, 'data-1p-ignore') !== false && strpos($hp_tag, 'data-lpignore="true"') !== false && strpos($hp_tag, 'data-bwignore') !== false, 'the contact honeypot uses autocomplete=off and password-manager ignore attributes');
     $chat_html = brb_spam_fields_html(true, 'brb-chat-hp');
     $book_html = brb_spam_fields_html();
-    brb_t(strpos($chat_html, 'name="' . $hp_name . '"') !== false && strpos($chat_html, 'brb-chat-hp') !== false && strpos($chat_html, 'name="company"') === false && strpos($chat_html, 'Company') === false, 'the Walter lead honeypot uses the new field and is not labeled Company');
-    brb_t(strpos($book_html, 'name="' . $hp_name . '"') !== false && strpos($book_html, 'name="company"') === false && strpos($book_html, 'Company') === false && strpos($book_html, 'autocomplete="new-password"') !== false, 'the Hold a Date honeypot uses the new field and is not labeled Company');
+    brb_t(strpos($chat_html, 'name="' . $hp_name . '"') !== false && strpos($chat_html, 'brb-chat-hp') !== false && strpos($chat_html, 'name="company"') === false && strpos($chat_html, 'Company') === false && strpos($chat_html, 'autocomplete="off"') !== false && strpos($chat_html, 'data-1p-ignore') !== false && strpos($chat_html, 'data-lpignore="true"') !== false && strpos($chat_html, 'data-bwignore') !== false && strpos($chat_html, 'autocomplete="new-password"') === false, 'the Walter lead honeypot uses autocomplete=off and password-manager ignore attributes');
+    brb_t(strpos($book_html, 'name="' . $hp_name . '"') !== false && strpos($book_html, 'name="company"') === false && strpos($book_html, 'Company') === false && strpos($book_html, 'autocomplete="off"') !== false && strpos($book_html, 'data-1p-ignore') !== false && strpos($book_html, 'data-lpignore="true"') !== false && strpos($book_html, 'data-bwignore') !== false && strpos($book_html, 'autocomplete="new-password"') === false, 'the Hold a Date honeypot uses autocomplete=off and password-manager ignore attributes');
     $chat_src = (string) file_get_contents(dirname(__DIR__) . '/wordpress/wp-content/plugins/boardroom-booking/chat.php');
     $book_src = (string) file_get_contents(dirname(__DIR__) . '/wordpress/wp-content/plugins/boardroom-booking/boardroom-booking.php');
     brb_t(strpos($chat_src, 'name="company"') === false && strpos($book_src, 'name="company"') === false, 'contact, booking, and Walter source no longer render a company honeypot');
@@ -307,6 +307,73 @@ try {
         if (($item['id'] ?? '') === 'oldholdtest123456') $still_old = true;
     }
     brb_t(!$still_old, 'held submissions older than 30 days are deleted');
+
+    $old_on_store = [
+        'id' => 'oldonstore1234567',
+        't' => time() - (31 * DAY_IN_SECONDS),
+        'form' => 'contact',
+        'reason' => 'content',
+        'fields' => ['name' => 'Old', 'email' => 'old-on-store@example.com', 'message' => 'gone'],
+    ];
+    $current = get_option('brb_spam_hold', []);
+    if (!is_array($current)) $current = [];
+    $current[] = $old_on_store;
+    update_option('brb_spam_hold', $current, false);
+    brb_spam_hold_store('contact', 'content', ['name' => 'Fresh', 'email' => 'fresh-hold@example.com', 'message' => 'new']);
+    $still_old_on_store = false;
+    $fresh_held = false;
+    foreach (get_option('brb_spam_hold', []) as $item) {
+        if (!is_array($item)) continue;
+        if (($item['id'] ?? '') === 'oldonstore1234567') $still_old_on_store = true;
+        if (($item['fields']['email'] ?? '') === 'fresh-hold@example.com') $fresh_held = $item;
+    }
+    brb_t(!$still_old_on_store && $fresh_held, 'storing a new held item also deletes rows older than 30 days');
+    if ($fresh_held) brb_spam_hold_delete($fresh_held['id']);
+
+    brb_t(has_action(brb_spam_hold_cron_hook(), 'brb_spam_hold_prune') === 10, 'a daily cron hook is registered to purge held items');
+    brb_spam_hold_schedule_cron();
+    brb_t((bool) wp_next_scheduled(brb_spam_hold_cron_hook()), 'the held-item purge is scheduled');
+    brb_spam_hold_unschedule_cron();
+    brb_t(!wp_next_scheduled(brb_spam_hold_cron_hook()), 'deactivation unschedules the held-item purge');
+    brb_spam_hold_schedule_cron();
+    brb_t((bool) wp_next_scheduled(brb_spam_hold_cron_hook()), 'the held-item purge can be scheduled again after unscheduling');
+    $cron_old = [
+        'id' => 'oldcronhold123456',
+        't' => time() - (31 * DAY_IN_SECONDS),
+        'form' => 'contact',
+        'reason' => 'content',
+        'fields' => ['name' => 'Old', 'email' => 'old-cron@example.com', 'message' => 'gone'],
+    ];
+    $current = get_option('brb_spam_hold', []);
+    if (!is_array($current)) $current = [];
+    $current[] = $cron_old;
+    update_option('brb_spam_hold', $current, false);
+    do_action(brb_spam_hold_cron_hook());
+    $still_cron = false;
+    foreach (get_option('brb_spam_hold', []) as $item) {
+        if (is_array($item) && ($item['id'] ?? '') === 'oldcronhold123456') $still_cron = true;
+    }
+    brb_t(!$still_cron, 'the daily cron purge deletes held items older than 30 days');
+
+    $keep_token = brb_spam_keep_store([
+        'name' => 'Keep Guest',
+        'email' => 'keep-guest@example.com',
+        'message' => 'Please keep this birthday question.',
+        'preferred' => '2027-03-15',
+        'party_size' => '12',
+    ], 'contact');
+    brb_t(is_string($keep_token) && preg_match('/^[a-zA-Z0-9]{8,}$/', $keep_token) && strpos($keep_token, '@') === false && strpos($keep_token, 'Keep') === false, 'the keep token is an opaque key without guest data');
+    $keep_url = add_query_arg(['inquiry' => 'soon', 'brb_keep' => $keep_token], home_url('/contact/'));
+    brb_t(strpos($keep_url, 'keep-guest@example.com') === false && strpos($keep_url, rawurlencode('Please keep this birthday question.')) === false, 'guest data is not placed in the redirect URL');
+    $_GET['brb_keep'] = $keep_token;
+    $_GET['inquiry'] = 'soon';
+    $kept_html = brb_tour_form();
+    unset($_GET['brb_keep'], $_GET['inquiry']);
+    brb_t(strpos($kept_html, 'value="Keep Guest"') !== false && strpos($kept_html, 'value="keep-guest@example.com"') !== false && strpos($kept_html, 'Please keep this birthday question.') !== false && strpos($kept_html, 'value="2027-03-15"') !== false && strpos($kept_html, 'Please wait a moment and try the form again.') !== false, 'a too-fast contact form is repopulated from the short-lived keep token');
+    $second = brb_spam_keep_take($keep_token);
+    brb_t($second === [], 'the kept fields are one-time and are deleted after the form is shown');
+    $keep_log = wp_json_encode(brb_spam_log_entries());
+    brb_t(strpos($keep_log, 'keep-guest@example.com') === false && strpos($keep_log, 'Please keep this birthday question.') === false, 'the spam log does not store kept guest fields');
 
     if ($user) {
         $_GET = [];

@@ -1803,9 +1803,11 @@ add_action('init', 'brb_maybe_upgrade', 1);
 add_action('template_redirect', 'brb_legacy_book_redirect', 0);
 add_action('template_redirect', 'brb_legacy_legal_redirect');
 register_activation_hook(__FILE__, 'brb_maybe_upgrade');
+register_activation_hook(__FILE__, 'brb_spam_hold_schedule_cron');
 register_deactivation_hook(__FILE__, function () {
     wp_clear_scheduled_hook('brb_cron_expire');
     wp_clear_scheduled_hook('brb_cron_checklist');
+    brb_spam_hold_unschedule_cron();
 });
 add_action('init', function () {
     if (get_option('brb_version') !== BRB_VER) return;
@@ -3633,18 +3635,24 @@ add_action('admin_post_brb_book', 'brb_handle_book');
 function brb_handle_book() {
     $back = wp_get_referer() ?: brb_book_url();
     if (!wp_verify_nonce($_POST['_brb'] ?? '', 'brb_book')) wp_die('Session expired, please try again.');
-    $fail = function ($m) use ($back) {
-        wp_safe_redirect(add_query_arg('br_err', rawurlencode($m), $back));
+    $posted = wp_unslash($_POST);
+    $fail = function ($m, $keep_token = '') use ($back) {
+        $url = add_query_arg('br_err', rawurlencode($m), $back);
+        if ($keep_token !== '') $url = add_query_arg('brb_keep', $keep_token, $url);
+        wp_safe_redirect($url);
         exit;
     };
     $rate = brb_spam_rate_error('book');
-    if ($rate) $fail($rate->get_error_message());
-    $result = brb_process_public_booking(wp_unslash($_POST));
+    if ($rate) $fail($rate->get_error_message(), brb_spam_keep_store($posted, 'book'));
+    $result = brb_process_public_booking($posted);
     if (is_wp_error($result) && $result->get_error_code() === 'spam') {
         wp_safe_redirect(add_query_arg('br_received', '1', brb_book_url()));
         exit;
     }
     if (is_wp_error($result) && $result->get_error_code() === 'expired') wp_die('Session expired, please try again.');
+    if (is_wp_error($result) && in_array($result->get_error_code(), ['soon', 'hour'], true)) {
+        $fail($result->get_error_message(), brb_spam_keep_store($posted, 'book'));
+    }
     if (is_wp_error($result) || !$result) $fail(is_wp_error($result) ? $result->get_error_message() : 'Could not save the booking. Please try again.');
     brb_spam_rate_bump('book');
     wp_safe_redirect(add_query_arg('br_token', $result->token, brb_book_url()));
@@ -4251,6 +4259,7 @@ function brb_echo_lines($lines) {
 function brb_view_quote() {
     $o = brb_opt();
     $in = wp_unslash($_GET);
+    $kept = brb_spam_kept_from_request();
     $r = brb_build_range($in);
     if (is_wp_error($r)) {
         echo '<div class="brb-alert brb-err">' . esc_html($r->get_error_message()) . '</div>';
@@ -4288,14 +4297,14 @@ function brb_view_quote() {
         foreach (['date', 'type', 'guests'] as $k) {
             if (isset($in[$k])) printf('<input type="hidden" name="%s" value="%s">', esc_attr($k), esc_attr($in[$k]));
         } ?>
-        <div class="brb-field"><label>Full name<span class="brb-req">*</span><input name="name" required autocomplete="name"></label></div>
-        <div class="brb-field"><label>Email<span class="brb-req">*</span><input type="email" name="email" required autocomplete="email"></label></div>
-        <div class="brb-field"><label>Phone<span class="brb-req">*</span><input type="tel" name="phone" required autocomplete="tel" maxlength="50"></label></div>
-        <div class="brb-field"><label class="brb-check"><input type="checkbox" name="free_admission" value="1" required><span class="brb-check-copy"><strong>Free to attend</strong><span class="brb-callout"><?php echo esc_html(brb_free_admission_rule()); ?></span></span></label></div>
-        <div class="brb-field"><label>Tell us about your event<span class="brb-req">*</span><textarea name="event_about" rows="4" required></textarea></label></div>
+        <div class="brb-field"><label>Full name<span class="brb-req">*</span><input name="name" required autocomplete="name" value="<?php echo esc_attr(brb_spam_kept_value($kept, 'name')); ?>"></label></div>
+        <div class="brb-field"><label>Email<span class="brb-req">*</span><input type="email" name="email" required autocomplete="email" value="<?php echo esc_attr(brb_spam_kept_value($kept, 'email')); ?>"></label></div>
+        <div class="brb-field"><label>Phone<span class="brb-req">*</span><input type="tel" name="phone" required autocomplete="tel" maxlength="50" value="<?php echo esc_attr(brb_spam_kept_value($kept, 'phone')); ?>"></label></div>
+        <div class="brb-field"><label class="brb-check"><input type="checkbox" name="free_admission" value="1" required<?php echo brb_spam_kept_value($kept, 'free_admission') === '1' ? ' checked' : ''; ?>><span class="brb-check-copy"><strong>Free to attend</strong><span class="brb-callout"><?php echo esc_html(brb_free_admission_rule()); ?></span></span></label></div>
+        <div class="brb-field"><label>Tell us about your event<span class="brb-req">*</span><textarea name="event_about" rows="4" required><?php echo esc_textarea(brb_spam_kept_value($kept, 'event_about')); ?></textarea></label></div>
         <p class="brb-callout"><?php echo esc_html(brb_approval_line()); ?> <?php echo esc_html(brb_request_open_line()); ?></p>
-        <div class="brb-field"><label class="brb-check"><input type="checkbox" name="waiver" value="1" required><span class="brb-check-copy"><strong>Assumption of risk</strong><span class="brb-callout">I and my guests assume all risk. The Boardroom is not responsible for injury, loss, or equipment issues, such as the ice maker or wifi, that affect an event.</span></span></label></div>
-        <div class="brb-field"><label class="brb-check"><input type="checkbox" name="policy" value="1" required><span class="brb-check-copy"><strong>I agree</strong><span class="brb-callout">I agree to the <a href="<?php echo esc_url(home_url('/terms/')); ?>" target="_blank" rel="noopener">Terms</a>, the <a href="<?php echo esc_url(home_url('/rental-agreement/')); ?>" target="_blank" rel="noopener">Rental Agreement</a> and the <a href="<?php echo esc_url(home_url('/privacy/')); ?>" target="_blank" rel="noopener">Privacy Policy</a>.</span></span></label></div>
+        <div class="brb-field"><label class="brb-check"><input type="checkbox" name="waiver" value="1" required<?php echo brb_spam_kept_value($kept, 'waiver') === '1' ? ' checked' : ''; ?>><span class="brb-check-copy"><strong>Assumption of risk</strong><span class="brb-callout">I and my guests assume all risk. The Boardroom is not responsible for injury, loss, or equipment issues, such as the ice maker or wifi, that affect an event.</span></span></label></div>
+        <div class="brb-field"><label class="brb-check"><input type="checkbox" name="policy" value="1" required<?php echo brb_spam_kept_value($kept, 'policy') === '1' ? ' checked' : ''; ?>><span class="brb-check-copy"><strong>I agree</strong><span class="brb-callout">I agree to the <a href="<?php echo esc_url(home_url('/terms/')); ?>" target="_blank" rel="noopener">Terms</a>, the <a href="<?php echo esc_url(home_url('/rental-agreement/')); ?>" target="_blank" rel="noopener">Rental Agreement</a> and the <a href="<?php echo esc_url(home_url('/privacy/')); ?>" target="_blank" rel="noopener">Privacy Policy</a>.</span></span></label></div>
         <button class="brb-btn" type="submit">Submit request</button>
       </form>
       <?php endif; ?>

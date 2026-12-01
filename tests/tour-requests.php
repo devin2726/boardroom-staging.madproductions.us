@@ -303,7 +303,11 @@ try {
 
     $html = brb_tour_form();
     brb_t(strpos($html, 'id="tour"') === false && strpos($html, '#tour') === false && stripos($html, 'Schedule a tour') === false, 'the form is not a schedule-a-tour section');
-    brb_t(strpos($html, 'name="' . brb_spam_honeypot_name() . '"') !== false && strpos($html, 'name="_brb_tour"') !== false && strpos($html, 'name="brb_ts"') !== false && strpos($html, 'autocomplete="new-password"') !== false, 'the form has a honeypot, a nonce, and a timing token');
+    $hp_tag = '';
+    if (preg_match('/<input[^>]*name="' . preg_quote(brb_spam_honeypot_name(), '/') . '"[^>]*>/', $html, $m)) $hp_tag = $m[0];
+    brb_t(strpos($html, 'name="' . brb_spam_honeypot_name() . '"') !== false && strpos($html, 'name="_brb_tour"') !== false && strpos($html, 'name="brb_ts"') !== false, 'the form has a honeypot, a nonce, and a timing token');
+    brb_t($hp_tag !== '' && strpos($hp_tag, 'autocomplete="off"') !== false && strpos($hp_tag, 'autocomplete="new-password"') === false && strpos($hp_tag, 'data-1p-ignore') !== false && strpos($hp_tag, 'data-lpignore="true"') !== false && strpos($hp_tag, 'data-bwignore') !== false, 'the honeypot uses autocomplete=off and password-manager ignore attributes');
+
     brb_t(strpos($html, 'name="company"') === false && strpos($html, '>Company<') === false, 'the contact honeypot is not named or labeled Company');
     brb_t(strpos($html, 'name="phone"') === false && stripos($html, 'tel:') === false, 'the inquiry form has no phone field');
     brb_t(strpos($html, "What's this about") === false && strpos($html, 'name="topic"') === false && strpos($html, 'Tour the venue') === false, 'the contact form has no topic menu');

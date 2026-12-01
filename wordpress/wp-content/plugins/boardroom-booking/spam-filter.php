@@ -24,12 +24,12 @@ function brb_spam_honeypot_html($class = 'hp') {
     $class = preg_replace('/[^a-z0-9_-]/i', '', (string) $class);
     if ($class === '') $class = 'hp';
     $name = brb_spam_honeypot_name();
-    // autocomplete=new-password: Chrome and Safari ignore autocomplete=off on
-    // company/organization fields and will autofill them. new-password is a
-    // standard token those browsers treat as a password-create field, so they
-    // will not fill a company, name, or address into it. The field name is
-    // intentionally not company, organization, website, name, address, or phone.
-    return '<p class="' . esc_attr($class) . '" aria-hidden="true"><label><input name="' . esc_attr($name) . '" type="text" value="" tabindex="-1" autocomplete="new-password"></label></p>';
+    // autocomplete=off, not new-password: a hidden type=text trap must not
+    // advertise password creation (Chrome / Safari / password managers).
+    // data-1p-ignore, data-lpignore, and data-bwignore ask 1Password, LastPass,
+    // and Bitwarden not to fill this field. The name is still not company,
+    // organization, website, name, address, or phone.
+    return '<p class="' . esc_attr($class) . '" aria-hidden="true"><label><input name="' . esc_attr($name) . '" type="text" value="" tabindex="-1" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore></label></p>';
 }
 
 function brb_spam_token_secret() {
@@ -388,6 +388,7 @@ function brb_spam_hold_prune() {
 }
 
 function brb_spam_hold_store($form, $reason, $input) {
+    brb_spam_hold_prune();
     $allowed_forms = ['contact', 'book', 'chat-lead'];
     $form = in_array($form, $allowed_forms, true) ? $form : 'contact';
     $allowed_reasons = ['honeypot', 'too_fast', 'links', 'content'];
@@ -509,5 +510,58 @@ function brb_spam_release_post() {
     brb_tour_admin_back(0, 'Released. Staff were notified. The guest was not emailed.');
 }
 add_action('admin_post_brb_spam_release', 'brb_spam_release_post');
+
+
+function brb_spam_keep_ttl() {
+    return 15 * MINUTE_IN_SECONDS;
+}
+
+function brb_spam_keep_store($input, $form) {
+    $fields = brb_spam_hold_sanitize_fields(is_array($input) ? $input : []);
+    $token = wp_generate_password(20, false, false);
+    set_transient('brb_keep_' . $token, [
+        'form' => in_array($form, ['contact', 'book', 'chat-lead'], true) ? $form : 'contact',
+        'fields' => $fields,
+    ], brb_spam_keep_ttl());
+    return $token;
+}
+
+function brb_spam_keep_take($token) {
+    $token = preg_replace('/[^a-zA-Z0-9]/', '', (string) $token);
+    if ($token === '' || strlen($token) > 40) return [];
+    $key = 'brb_keep_' . $token;
+    $data = get_transient($key);
+    delete_transient($key);
+    if (!is_array($data) || !is_array($data['fields'] ?? null)) return [];
+    return $data['fields'];
+}
+
+function brb_spam_kept_from_request() {
+    if (empty($_GET['brb_keep'])) return [];
+    return brb_spam_keep_take(sanitize_text_field(wp_unslash($_GET['brb_keep'])));
+}
+
+function brb_spam_kept_value($fields, $key, $default = '') {
+    if (!is_array($fields) || !array_key_exists($key, $fields)) return $default;
+    return (string) $fields[$key];
+}
+
+function brb_spam_hold_cron_hook() {
+    return 'brb_cron_spam_hold';
+}
+
+function brb_spam_hold_schedule_cron() {
+    $hook = brb_spam_hold_cron_hook();
+    if (!wp_next_scheduled($hook)) {
+        wp_schedule_event(time() + HOUR_IN_SECONDS, 'daily', $hook);
+    }
+}
+
+function brb_spam_hold_unschedule_cron() {
+    wp_clear_scheduled_hook(brb_spam_hold_cron_hook());
+}
+
+add_action('init', 'brb_spam_hold_schedule_cron');
+add_action('brb_cron_spam_hold', 'brb_spam_hold_prune');
 
 add_action('wp_enqueue_scripts', 'brb_spam_enqueue_captcha');
