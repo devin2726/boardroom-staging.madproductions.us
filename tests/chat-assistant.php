@@ -351,7 +351,7 @@ try {
         'email' => 'chat-spam@example.com',
         'note' => 'Buy now',
         'consent' => '1',
-        'company' => 'Spam Co',
+        brb_spam_honeypot_name() => 'Spam Co',
     ]);
     $after = (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . brb_tour_table() . ' WHERE email=%s', 'chat-spam@example.com'));
     brb_t(is_array($spam) && empty($spam['stored']) && $after === $before, 'a honeypot submission is not stored');

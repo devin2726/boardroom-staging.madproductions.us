@@ -3625,7 +3625,7 @@ function brb_process_public_booking($post) {
         'end_time' => $screen['end_time'],
         'host_age' => $screen['host_age'],
         'event_about' => $screen['event_about'],
-    ], 'online', true, true);
+    ], 'online', brb_spam_releasing() ? 'staff' : true, true);
     return $created;
 }
 add_action('admin_post_nopriv_brb_book', 'brb_handle_book');
@@ -3644,6 +3644,7 @@ function brb_handle_book() {
         wp_safe_redirect(add_query_arg('br_received', '1', brb_book_url()));
         exit;
     }
+    if (is_wp_error($result) && $result->get_error_code() === 'expired') wp_die('Session expired, please try again.');
     if (is_wp_error($result) || !$result) $fail(is_wp_error($result) ? $result->get_error_message() : 'Could not save the booking. Please try again.');
     brb_spam_rate_bump('book');
     wp_safe_redirect(add_query_arg('br_token', $result->token, brb_book_url()));

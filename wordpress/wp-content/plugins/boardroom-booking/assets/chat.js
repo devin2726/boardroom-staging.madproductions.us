@@ -446,6 +446,7 @@
     var data = new FormData(lead);
     var payload = {
       company: data.get('company') || '',
+      brb_hp_unused: data.get('brb_hp_unused') || '',
       name: data.get('name') || '',
       email: data.get('email') || '',
       phone: data.get('phone') || '',

@@ -132,8 +132,12 @@ try {
     $unknown = brb_tour_submit(['name' => 'Ada', 'email' => 'topic-inquiry@example.com', 'message' => 'Hello', 'topic' => 'midnight']);
     brb_t(!is_wp_error($unknown) && $unknown && $unknown->topic === 'general' && $unknown->preferred === '', 'a missing or unknown topic is stored as a general inquiry');
     if (!is_wp_error($unknown) && $unknown) $created[] = (int) $unknown->id;
-    $spam = brb_tour_submit(['name' => 'Ada', 'email' => 'ada@example.com', 'message' => 'Hello', 'company' => 'http://spam.test']);
+    $spam = brb_tour_submit(['name' => 'Ada', 'email' => 'ada@example.com', 'message' => 'Hello', brb_spam_honeypot_name() => 'http://spam.test']);
     brb_t(is_wp_error($spam) && $spam->get_error_code() === 'spam', 'a filled honeypot is not stored');
+    delete_transient(brb_tour_rate_key());
+    $legacy = brb_tour_submit(['name' => 'Ada Legacy', 'email' => 'ada-legacy@example.com', 'message' => 'Hello, can we tour next month?', 'company' => 'Acme Events LLC']);
+    brb_t(!is_wp_error($legacy) && $legacy && !empty($legacy->id), 'a filled legacy company field from autofill is not treated as spam');
+    if (!is_wp_error($legacy) && $legacy) $created[] = (int) $legacy->id;
     brb_t((int) $wpdb->get_var("SELECT COUNT(*) FROM " . brb_tour_table() . " WHERE email='ada@example.com'") === 0, 'rejected inquiries are not stored');
 
     $GLOBALS['brb_mails'] = [];
@@ -299,7 +303,8 @@ try {
 
     $html = brb_tour_form();
     brb_t(strpos($html, 'id="tour"') === false && strpos($html, '#tour') === false && stripos($html, 'Schedule a tour') === false, 'the form is not a schedule-a-tour section');
-    brb_t(strpos($html, 'name="company"') !== false && strpos($html, 'name="_brb_tour"') !== false && strpos($html, 'name="brb_ts"') !== false, 'the form has a honeypot, a nonce, and a timing token');
+    brb_t(strpos($html, 'name="' . brb_spam_honeypot_name() . '"') !== false && strpos($html, 'name="_brb_tour"') !== false && strpos($html, 'name="brb_ts"') !== false && strpos($html, 'autocomplete="new-password"') !== false, 'the form has a honeypot, a nonce, and a timing token');
+    brb_t(strpos($html, 'name="company"') === false && strpos($html, '>Company<') === false, 'the contact honeypot is not named or labeled Company');
     brb_t(strpos($html, 'name="phone"') === false && stripos($html, 'tel:') === false, 'the inquiry form has no phone field');
     brb_t(strpos($html, "What's this about") === false && strpos($html, 'name="topic"') === false && strpos($html, 'Tour the venue') === false, 'the contact form has no topic menu');
     brb_t(strpos($html, 'Preferred Dates') !== false && strpos($html, 'type="date"') !== false && strpos($html, 'name="preferred"') !== false && strpos($html, 'name="message"') !== false && strpos($html, 'type="time"') === false && strpos($html, 'datetime-local') === false && stripos($html, 'or time') === false, 'the preferred field is a date and does not ask for a time');

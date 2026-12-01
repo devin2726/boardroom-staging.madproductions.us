@@ -6,9 +6,30 @@ function brb_spam_min_seconds() {
     return 2;
 }
 
-/** Cached or long-open pages stay valid this long. */
+/** Matches the WordPress nonce lifetime (default one day). */
 function brb_spam_token_ttl() {
-    return 7 * DAY_IN_SECONDS;
+    $life = (int) apply_filters('nonce_life', DAY_IN_SECONDS);
+    return $life > 0 ? $life : DAY_IN_SECONDS;
+}
+
+function brb_spam_honeypot_name() {
+    return 'brb_hp_unused';
+}
+
+function brb_spam_releasing() {
+    return !empty($GLOBALS['brb_spam_releasing']);
+}
+
+function brb_spam_honeypot_html($class = 'hp') {
+    $class = preg_replace('/[^a-z0-9_-]/i', '', (string) $class);
+    if ($class === '') $class = 'hp';
+    $name = brb_spam_honeypot_name();
+    // autocomplete=new-password: Chrome and Safari ignore autocomplete=off on
+    // company/organization fields and will autofill them. new-password is a
+    // standard token those browsers treat as a password-create field, so they
+    // will not fill a company, name, or address into it. The field name is
+    // intentionally not company, organization, website, name, address, or phone.
+    return '<p class="' . esc_attr($class) . '" aria-hidden="true"><label><input name="' . esc_attr($name) . '" type="text" value="" tabindex="-1" autocomplete="new-password"></label></p>';
 }
 
 function brb_spam_token_secret() {
@@ -35,11 +56,9 @@ function brb_spam_token_issued_at($token) {
     return (int) $m[1];
 }
 
-function brb_spam_fields_html($include_honeypot = true) {
+function brb_spam_fields_html($include_honeypot = true, $honeypot_class = 'hp') {
     $html = '';
-    if ($include_honeypot) {
-        $html .= '<label class="hp">Company<input name="company" tabindex="-1" autocomplete="off"></label>';
-    }
+    if ($include_honeypot) $html .= brb_spam_honeypot_html($honeypot_class);
     $html .= '<input type="hidden" name="brb_ts" value="' . esc_attr(brb_spam_create_token()) . '">';
     $html .= brb_spam_captcha_widget_html();
     return $html;
@@ -191,14 +210,17 @@ function brb_spam_rate_bump($form) {
  */
 function brb_spam_reason($input, $form = 'contact') {
     if (!is_array($input)) $input = [];
-    if (trim((string) ($input['company'] ?? '')) !== '') return 'honeypot';
+    $hp_name = brb_spam_honeypot_name();
+    if (trim((string) ($input[$hp_name] ?? '')) !== '') return 'honeypot';
+    // Legacy name="company" is ignored: cached pages and browser autofill may
+    // still send it. Treating that as spam is the autofill false positive.
 
     $issued = brb_spam_token_issued_at($input['brb_ts'] ?? '');
     if ($issued === false) return 'token';
     if (is_int($issued)) {
         $age = time() - $issued;
         if ($age < brb_spam_min_seconds()) return 'too_fast';
-        if ($age > brb_spam_token_ttl()) return 'token';
+        if ($age > brb_spam_token_ttl()) return 'expired';
     }
 
     $text = brb_spam_message_text($input);
@@ -212,9 +234,19 @@ function brb_spam_reason($input, $form = 'contact') {
 }
 
 function brb_spam_guard($input, $form = 'contact') {
+    if (brb_spam_releasing()) return true;
     $reason = brb_spam_reason($input, $form);
     if ($reason === '') return true;
     brb_spam_log($form, $reason);
+    if (in_array($reason, ['honeypot', 'content', 'links', 'too_fast'], true)) {
+        brb_spam_hold_store($form, $reason, $input);
+    }
+    if ($reason === 'too_fast') {
+        return new WP_Error('soon', 'Please wait a moment and try the form again.');
+    }
+    if ($reason === 'expired') {
+        return new WP_Error('expired', 'Session expired, please try again.');
+    }
     if ($reason === 'captcha') {
         return new WP_Error('captcha', 'Please complete the check and try again.');
     }
@@ -224,7 +256,7 @@ function brb_spam_guard($input, $form = 'contact') {
 function brb_spam_log($form, $reason) {
     $allowed_forms = ['contact', 'book', 'chat-lead'];
     $form = in_array($form, $allowed_forms, true) ? $form : 'contact';
-    $allowed_reasons = ['honeypot', 'too_fast', 'token', 'rate', 'links', 'content', 'captcha'];
+    $allowed_reasons = ['honeypot', 'too_fast', 'token', 'expired', 'rate', 'links', 'content', 'captcha'];
     $reason = in_array($reason, $allowed_reasons, true) ? $reason : 'content';
     $entries = get_option('brb_spam_log', []);
     if (!is_array($entries)) $entries = [];
@@ -283,5 +315,199 @@ function brb_spam_admin_summary_html() {
 function brb_view_spam_quiet_thanks() {
     echo '<div class="brb-thanks"><h2>Thanks, we received your request.</h2><p>If we need anything else we will email you.</p></div>';
 }
+
+
+function brb_spam_hold_ttl() {
+    return 30 * DAY_IN_SECONDS;
+}
+
+function brb_spam_hold_field_keys() {
+    return ['name', 'email', 'phone', 'message', 'notes', 'note', 'event_about', 'preferred', 'event_date', 'date', 'type', 'days', 'guests', 'policy', 'waiver', 'free_admission', 'alcohol', 'end_time', 'host_age', 'public_event', 'consent', 'topic', 'party_size', 'transcript', 'turns', 'event_type'];
+}
+
+function brb_spam_hold_sanitize_fields($input) {
+    if (!is_array($input)) return [];
+    $out = [];
+    foreach (brb_spam_hold_field_keys() as $key) {
+        if (!array_key_exists($key, $input)) continue;
+        $value = $input[$key];
+        if ($key === 'turns' && is_array($value)) {
+            $turns = [];
+            foreach ($value as $turn) {
+                if (!is_array($turn)) continue;
+                $text = sanitize_text_field((string) ($turn['text'] ?? ''));
+                $role = sanitize_key((string) ($turn['role'] ?? ''));
+                if ($text === '') continue;
+                $turns[] = ['role' => $role, 'text' => $text];
+                if (count($turns) >= 24) break;
+            }
+            if ($turns) $out[$key] = $turns;
+            continue;
+        }
+        if (is_array($value)) continue;
+        $text = is_string($value) || is_numeric($value) ? (string) $value : '';
+        if (in_array($key, ['message', 'notes', 'note', 'event_about', 'transcript'], true)) {
+            $text = sanitize_textarea_field($text);
+            if (strlen($text) > 4000) $text = substr($text, 0, 4000);
+        } else {
+            $text = sanitize_text_field($text);
+            if (strlen($text) > 190 && !in_array($key, ['email'], true)) $text = substr($text, 0, 190);
+        }
+        $out[$key] = $text;
+    }
+    return $out;
+}
+
+function brb_spam_hold_items($include_expired = false) {
+    brb_spam_hold_prune();
+    $items = get_option('brb_spam_hold', []);
+    if (!is_array($items)) return [];
+    if ($include_expired) return $items;
+    $cutoff = time() - brb_spam_hold_ttl();
+    return array_values(array_filter($items, function ($row) use ($cutoff) {
+        return is_array($row) && (int) ($row['t'] ?? 0) >= $cutoff;
+    }));
+}
+
+function brb_spam_hold_prune() {
+    $items = get_option('brb_spam_hold', []);
+    if (!is_array($items)) {
+        delete_option('brb_spam_hold');
+        return;
+    }
+    $cutoff = time() - brb_spam_hold_ttl();
+    $kept = [];
+    foreach ($items as $row) {
+        if (!is_array($row)) continue;
+        if ((int) ($row['t'] ?? 0) < $cutoff) continue;
+        $kept[] = $row;
+    }
+    if (count($kept) > 200) $kept = array_slice($kept, -200);
+    if ($kept) update_option('brb_spam_hold', array_values($kept), false);
+    else delete_option('brb_spam_hold');
+}
+
+function brb_spam_hold_store($form, $reason, $input) {
+    $allowed_forms = ['contact', 'book', 'chat-lead'];
+    $form = in_array($form, $allowed_forms, true) ? $form : 'contact';
+    $allowed_reasons = ['honeypot', 'too_fast', 'links', 'content'];
+    $reason = in_array($reason, $allowed_reasons, true) ? $reason : 'content';
+    $items = get_option('brb_spam_hold', []);
+    if (!is_array($items)) $items = [];
+    $items[] = [
+        'id' => wp_generate_password(16, false, false),
+        't' => time(),
+        'form' => $form,
+        'reason' => $reason,
+        'fields' => brb_spam_hold_sanitize_fields($input),
+    ];
+    if (count($items) > 200) $items = array_slice($items, -200);
+    update_option('brb_spam_hold', $items, false);
+}
+
+function brb_spam_hold_get($id) {
+    $id = sanitize_text_field((string) $id);
+    if ($id === '') return null;
+    foreach (brb_spam_hold_items() as $row) {
+        if (($row['id'] ?? '') === $id) return $row;
+    }
+    return null;
+}
+
+function brb_spam_hold_delete($id) {
+    $id = sanitize_text_field((string) $id);
+    $items = get_option('brb_spam_hold', []);
+    if (!is_array($items)) return;
+    $kept = [];
+    foreach ($items as $row) {
+        if (!is_array($row) || ($row['id'] ?? '') === $id) continue;
+        $kept[] = $row;
+    }
+    if ($kept) update_option('brb_spam_hold', $kept, false);
+    else delete_option('brb_spam_hold');
+}
+
+function brb_spam_hold_release($id) {
+    if (!current_user_can('manage_options')) return new WP_Error('forbidden', 'You cannot release that submission.');
+    $row = brb_spam_hold_get($id);
+    if (!$row) return new WP_Error('missing', 'That held submission was not found or has expired.');
+    $fields = is_array($row['fields'] ?? null) ? $row['fields'] : [];
+    $form = $row['form'] ?? 'contact';
+    $GLOBALS['brb_spam_releasing'] = true;
+    try {
+        if ($form === 'book') {
+            $result = brb_process_public_booking($fields);
+        } elseif ($form === 'chat-lead') {
+            $result = brb_chat_save_lead($fields);
+        } else {
+            $result = brb_tour_submit($fields);
+        }
+    } finally {
+        $GLOBALS['brb_spam_releasing'] = false;
+    }
+    if (is_wp_error($result)) return $result;
+    if ($form === 'chat-lead' && is_array($result) && empty($result['stored']) && empty($result['id'])) {
+        return new WP_Error('store', 'We could not save that message. Please try again.');
+    }
+    if ($form !== 'chat-lead' && !$result) {
+        return new WP_Error('store', 'We could not save that request. Please try again.');
+    }
+    brb_spam_hold_delete($id);
+    return $result;
+}
+
+function brb_spam_hold_message_preview($fields) {
+    if (!is_array($fields)) return '';
+    foreach (['message', 'note', 'event_about', 'notes'] as $key) {
+        $text = trim((string) ($fields[$key] ?? ''));
+        if ($text !== '') return $text;
+    }
+    return '';
+}
+
+function brb_spam_hold_admin_html() {
+    if (!current_user_can('manage_options')) return '';
+    $items = brb_spam_hold_items();
+    $html = '<div class="brb-spam-hold"><h2>Held submissions</h2>';
+    $html .= '<p>Blocked form submissions are kept here for 30 days so staff can release a real request. Release creates the inquiry or booking request and emails staff only, not the guest. The stored fields are deleted after 30 days or when the row is released.</p>';
+    if (!$items) {
+        $html .= '<p>No held submissions.</p></div>';
+        return $html;
+    }
+    $tz = new DateTimeZone('America/Chicago');
+    $html .= '<table class="widefat striped"><thead><tr><th>When (America/Chicago)</th><th>Form</th><th>Reason</th><th>Name</th><th>Email</th><th>Message</th><th></th></tr></thead><tbody>';
+    foreach (array_reverse($items) as $row) {
+        $fields = is_array($row['fields'] ?? null) ? $row['fields'] : [];
+        $dt = (new DateTime('@' . (int) ($row['t'] ?? 0)))->setTimezone($tz);
+        $preview = brb_spam_hold_message_preview($fields);
+        if (strlen($preview) > 140) $preview = substr($preview, 0, 137) . '...';
+        $id = (string) ($row['id'] ?? '');
+        $html .= '<tr><td>' . esc_html($dt->format('M j, Y g:i A')) . '</td>';
+        $html .= '<td>' . esc_html((string) ($row['form'] ?? '')) . '</td>';
+        $html .= '<td>' . esc_html((string) ($row['reason'] ?? '')) . '</td>';
+        $html .= '<td>' . esc_html((string) ($fields['name'] ?? '')) . '</td>';
+        $html .= '<td>' . esc_html((string) ($fields['email'] ?? '')) . '</td>';
+        $html .= '<td>' . esc_html($preview) . '</td><td>';
+        $html .= '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin:0">';
+        $html .= '<input type="hidden" name="action" value="brb_spam_release">';
+        $html .= '<input type="hidden" name="id" value="' . esc_attr($id) . '">';
+        $html .= wp_nonce_field('brb_spam_release_' . $id, '_wpnonce', true, false);
+        $html .= '<button type="submit" class="button">Release</button></form></td></tr>';
+    }
+    $html .= '</tbody></table></div>';
+    return $html;
+}
+
+function brb_spam_release_post() {
+    if (!current_user_can('manage_options')) wp_die('You cannot release that submission.');
+    $id = isset($_POST['id']) ? sanitize_text_field(wp_unslash($_POST['id'])) : '';
+    check_admin_referer('brb_spam_release_' . $id);
+    $result = brb_spam_hold_release($id);
+    if (is_wp_error($result)) {
+        brb_tour_admin_back(0, $result->get_error_message());
+    }
+    brb_tour_admin_back(0, 'Released. Staff were notified. The guest was not emailed.');
+}
+add_action('admin_post_brb_spam_release', 'brb_spam_release_post');
 
 add_action('wp_enqueue_scripts', 'brb_spam_enqueue_captcha');

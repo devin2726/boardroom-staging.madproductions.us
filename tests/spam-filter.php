@@ -29,6 +29,7 @@ $created_tours = [];
 $created_books = [];
 $snapshot = get_option('brb_settings');
 $log_snapshot = get_option('brb_spam_log');
+$hold_snapshot = get_option('brb_spam_hold');
 
 try {
     putenv('BRB_ENV=production');
@@ -52,7 +53,8 @@ try {
     $aged = brb_spam_create_token(time() - 3);
     $cached = brb_spam_create_token(time() - (6 * HOUR_IN_SECONDS));
     $instant = brb_spam_create_token(time());
-    $stale = brb_spam_create_token(time() - (8 * DAY_IN_SECONDS));
+    $stale = brb_spam_create_token(time() - DAY_IN_SECONDS - 60);
+    brb_t(brb_spam_token_ttl() === (int) apply_filters('nonce_life', DAY_IN_SECONDS), 'the timing-token lifetime matches the WordPress nonce life');
 
     $human = [
         'name' => 'Ann Example',
@@ -65,6 +67,8 @@ try {
     $fast_human = $human;
     $fast_human['brb_ts'] = $instant;
     brb_t(brb_spam_reason($fast_human, 'contact') === 'too_fast', 'a same-second token is too fast');
+    $fast_err = brb_spam_guard($fast_human, 'contact');
+    brb_t(is_wp_error($fast_err) && $fast_err->get_error_code() === 'soon' && $fast_err->get_error_message() === 'Please wait a moment and try the form again.', 'too_fast shows the same retry message as the rate limit');
     $cached_human = $human;
     $cached_human['brb_ts'] = $cached;
     brb_t(brb_spam_reason($cached_human, 'contact') === '', 'a six-hour-old token from a cached page is allowed');
@@ -73,7 +77,9 @@ try {
     brb_t(brb_spam_reason($missing, 'contact') === '', 'a missing token does not fail timing (forms rendered before this release, or tests)');
     $old_tok = $human;
     $old_tok['brb_ts'] = $stale;
-    brb_t(brb_spam_reason($old_tok, 'contact') === 'token', 'a token older than the TTL is rejected');
+    brb_t(brb_spam_reason($old_tok, 'contact') === 'expired', 'a token older than the nonce life is expired');
+    $expired_err = brb_spam_guard($old_tok, 'contact');
+    brb_t(is_wp_error($expired_err) && $expired_err->get_error_code() === 'expired' && $expired_err->get_error_message() === 'Session expired, please try again.', 'an expired token shows the session-expired message');
     $forged = $human;
     $forged['brb_ts'] = $bad;
     brb_t(brb_spam_reason($forged, 'contact') === 'token', 'a forged token is rejected');
@@ -90,8 +96,13 @@ try {
     $one_link['message'] = 'Here is the Facebook event: https://www.facebook.com/events/1234567890';
     brb_t(brb_spam_reason($one_link, 'contact') === '', 'one ordinary event link is allowed');
 
+    $autofill_company = $human;
+    $autofill_company['company'] = 'Acme Events LLC';
+    $autofill_company[brb_spam_honeypot_name()] = '';
+    brb_t(brb_spam_reason($autofill_company, 'contact') === '', 'a filled legacy company field from browser autofill is ignored');
+
     $hp = $human;
-    $hp['company'] = 'Spam Co';
+    $hp[brb_spam_honeypot_name()] = 'Spam Co';
     brb_t(brb_spam_reason($hp, 'contact') === 'honeypot', 'a filled honeypot is flagged');
 
     $datapallas = [
@@ -141,12 +152,24 @@ try {
     if (!is_wp_error($ok) && $ok) $created_tours[] = (int) $ok->id;
     brb_t(count($GLOBALS['brb_mails']) > 0, 'a real contact inquiry sends email');
 
+    delete_transient(brb_tour_rate_key());
+    $GLOBALS['brb_mails'] = [];
+    $autofill_company['email'] = 'ann-autofill@example.com';
+    $autofill_row = brb_tour_submit($autofill_company);
+    brb_t(!is_wp_error($autofill_row) && $autofill_row && !empty($autofill_row->id), 'an autofilled company field does not drop a real contact inquiry');
+    if (!is_wp_error($autofill_row) && $autofill_row) $created_tours[] = (int) $autofill_row->id;
+
     $GLOBALS['brb_mails'] = [];
     $mail_before = count($GLOBALS['brb_mails']);
     $blocked = brb_tour_submit($datapallas);
     $after = (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . brb_tour_table() . ' WHERE email=%s', 'vendor@example.com'));
     brb_t(is_wp_error($blocked) && $blocked->get_error_code() === 'spam', 'a spam contact inquiry is not stored');
     brb_t($after === 0 && count($GLOBALS['brb_mails']) === $mail_before, 'a blocked contact inquiry sends no email');
+    $held = null;
+    foreach (brb_spam_hold_items() as $item) {
+        if (($item['fields']['email'] ?? '') === 'vendor@example.com') $held = $item;
+    }
+    brb_t($held && ($held['reason'] ?? '') === 'links' && ($held['form'] ?? '') === 'contact', 'a blocked contact inquiry is held for staff');
 
     // Chat lead: honeypot already covered in chat-assistant; pitch should quiet-succeed
     $GLOBALS['brb_mails'] = [];
@@ -224,8 +247,75 @@ try {
     delete_transient(brb_spam_rate_key('book'));
 
     $html = brb_tour_form();
-    brb_t(strpos($html, 'name="brb_ts"') !== false && strpos($html, 'name="company"') !== false, 'the contact form includes the token and honeypot');
+    $hp_name = brb_spam_honeypot_name();
+    brb_t(strpos($html, 'name="brb_ts"') !== false && strpos($html, 'name="' . $hp_name . '"') !== false && strpos($html, 'autocomplete="new-password"') !== false, 'the contact form includes the token and the renamed honeypot');
+    preg_match('/<input[^>]*name="' . preg_quote($hp_name, '/') . '"[^>]*>/', $html, $hp_tag);
+    $hp_tag = $hp_tag[0] ?? '';
+    brb_t(strpos($html, 'name="company"') === false && strpos($html, '>Company<') === false && $hp_tag !== '' && strpos($hp_tag, 'autocomplete="new-password"') !== false && strpos($hp_tag, 'autocomplete="off"') === false, 'the contact honeypot is not named or labeled Company and uses autocomplete=new-password');
+    $chat_html = brb_spam_fields_html(true, 'brb-chat-hp');
+    $book_html = brb_spam_fields_html();
+    brb_t(strpos($chat_html, 'name="' . $hp_name . '"') !== false && strpos($chat_html, 'brb-chat-hp') !== false && strpos($chat_html, 'name="company"') === false && strpos($chat_html, 'Company') === false, 'the Walter lead honeypot uses the new field and is not labeled Company');
+    brb_t(strpos($book_html, 'name="' . $hp_name . '"') !== false && strpos($book_html, 'name="company"') === false && strpos($book_html, 'Company') === false && strpos($book_html, 'autocomplete="new-password"') !== false, 'the Hold a Date honeypot uses the new field and is not labeled Company');
+    $chat_src = (string) file_get_contents(dirname(__DIR__) . '/wordpress/wp-content/plugins/boardroom-booking/chat.php');
+    $book_src = (string) file_get_contents(dirname(__DIR__) . '/wordpress/wp-content/plugins/boardroom-booking/boardroom-booking.php');
+    brb_t(strpos($chat_src, 'name="company"') === false && strpos($book_src, 'name="company"') === false, 'contact, booking, and Walter source no longer render a company honeypot');
     brb_t(strpos($html, 'cf-turnstile') === false && strpos($html, 'g-recaptcha') === false, 'no CAPTCHA widget is printed while it is off');
+
+    $user = get_user_by('login', 'admin');
+    if ($user) wp_set_current_user($user->ID);
+    brb_t($user && current_user_can('manage_options'), 'an administrator is available to release a held submission');
+    wp_set_current_user(0);
+    $denied = brb_spam_hold_release($held['id'] ?? '');
+    brb_t(is_wp_error($denied) && $denied->get_error_code() === 'forbidden', 'release is refused without the manage_options capability');
+    if ($user) wp_set_current_user($user->ID);
+    delete_transient(brb_tour_rate_key());
+    $GLOBALS['brb_mails'] = [];
+    $released = $held ? brb_spam_hold_release($held['id']) : new WP_Error('missing', 'no hold');
+    $released_row = (is_object($released) && !empty($released->id)) ? $released : null;
+    if ($released_row) $created_tours[] = (int) $released_row->id;
+    $staff_mail = 0;
+    $guest_mail = 0;
+    foreach ($GLOBALS['brb_mails'] as $mail) {
+        $to = is_array($mail) ? (string) ($mail['to'] ?? '') : '';
+        $subject = is_array($mail) ? (string) ($mail['subject'] ?? '') : '';
+        if ($subject === 'New contact inquiry') $staff_mail++;
+        if ($subject === 'We got your message, The Boardroom') $guest_mail++;
+        if ($to === 'vendor@example.com') $guest_mail++;
+    }
+    $still_held = false;
+    foreach (brb_spam_hold_items() as $item) {
+        if (($item['id'] ?? '') === ($held['id'] ?? '')) $still_held = true;
+    }
+    $released_count = (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . brb_tour_table() . ' WHERE email=%s', 'vendor@example.com'));
+    brb_t(!is_wp_error($released) && $released_row && $released_count === 1, 'release creates the contact inquiry');
+    brb_t($staff_mail >= 1 && $guest_mail === 0, 'release sends the staff notice and no guest email');
+    brb_t(!$still_held, 'the held fields are deleted on release');
+
+    $old_hold = [
+        'id' => 'oldholdtest123456',
+        't' => time() - (31 * DAY_IN_SECONDS),
+        'form' => 'contact',
+        'reason' => 'content',
+        'fields' => ['name' => 'Old', 'email' => 'old-hold@example.com', 'message' => 'gone'],
+    ];
+    $items = brb_spam_hold_items(true);
+    $items[] = $old_hold;
+    update_option('brb_spam_hold', $items, false);
+    brb_spam_hold_prune();
+    $still_old = false;
+    foreach (brb_spam_hold_items(true) as $item) {
+        if (($item['id'] ?? '') === 'oldholdtest123456') $still_old = true;
+    }
+    brb_t(!$still_old, 'held submissions older than 30 days are deleted');
+
+    if ($user) {
+        $_GET = [];
+        ob_start();
+        brb_admin_tours();
+        $admin_html = ob_get_clean();
+        brb_t(strpos($admin_html, 'Spam filter log') !== false && strpos($admin_html, 'When (America/Chicago)') !== false, 'the Inquiries page shows the spam log table');
+        brb_t(strpos($admin_html, 'Held submissions') !== false, 'the Inquiries page shows the held-submissions list');
+    }
 
     ob_start();
     brb_view_spam_quiet_thanks();
@@ -253,6 +343,8 @@ foreach ($created_books as $id) {
 if (is_array($snapshot)) update_option('brb_settings', $snapshot);
 if ($log_snapshot === false) delete_option('brb_spam_log');
 else update_option('brb_spam_log', $log_snapshot, false);
+if ($hold_snapshot === false) delete_option('brb_spam_hold');
+else update_option('brb_spam_hold', $hold_snapshot, false);
 delete_transient(brb_tour_rate_key());
 delete_transient(brb_spam_rate_key('book'));
 
