@@ -5,12 +5,44 @@ function brb_cancellation_summary() {
     return 'Bookings are subject to approval. No payment is due until the request is approved. The owner may decline any request. A request does not hold the date. Your date is reserved once your deposit is received. The deposit (50% of the agreed total) holds the date. It is refundable if the Owner receives written cancellation 60 or more days before the event, less any non-refundable processing charges (including the 3% card processing fee) and costs already incurred. It is not refundable if cancellation is received less than 60 days before the event. Make checks payable to Boardroom QC LLC. Mail or drop off checks at the office: 2212 37th Street, Moline, IL 61265. You can pay by check or in person, or online by card with a 3% processing fee once the request is approved. The card processing fee is non-refundable. Under the Rental Agreement, a 50% booking deposit is due on the Stripe invoice we send you. The remaining balance is due no later than 7 days before the event. The signed Rental Agreement controls if it differs from this summary.';
 }
 
+function brb_known_old_policy_summaries() {
+    return [
+        'A date saved on the website is held for 48 hours. Mail or drop off checks payable to Mad Productions at 2212 37th Street, Moline, IL 61265. If the check is not received by then, the hold is released. Under the Rental Agreement, 50% of the invoice is due within 1 day after signing unless the Owner agrees otherwise in writing. The invoice notes require full payment 30 days before the event. If you cancel in writing 90 days or more before the rental period, amounts paid may be refunded, less any non-refundable processing charges or costs already incurred. If you cancel less than 90 days before the rental period, security deposits and cleaning fees already paid are non-refundable. Rental fees are non-refundable if cancellation is received less than 30 days before the rental period, unless the Owner agrees otherwise in writing. The signed Rental Agreement controls if it differs from this summary.',
+        'A date saved on the website is held for 48 hours. Mail or drop off checks payable to Mad Productions at 2212 37th Street, Moline, IL 61265. If the check is not received by then, the hold is released. You can pay by check or in person, or online by card with a 3% processing fee. Under the Rental Agreement, 50% of the invoice is due within 1 day after signing unless the Owner agrees otherwise in writing. The invoice notes require full payment 30 days before the event. If you cancel in writing 90 days or more before the rental period, amounts paid may be refunded, less any non-refundable processing charges or costs already incurred. If you cancel less than 90 days before the rental period, security deposits and cleaning fees already paid are non-refundable. Rental fees are non-refundable if cancellation is received less than 30 days before the rental period, unless the Owner agrees otherwise in writing. Cancellation and refunds follow the Rental Agreement. The card processing fee is non-refundable [VERIFY with attorney]. The signed Rental Agreement controls if it differs from this summary.',
+        // 2.5.104 (Nov 16, 2026 default): 50% due within 1 day after signing.
+        'Bookings are subject to approval. No payment is due until the request is approved. The owner may decline any request. A request does not hold the date. Your date is reserved once your deposit is received. The deposit (50% of the agreed total) holds the date. It is refundable if the Owner receives written cancellation 60 or more days before the event, less any non-refundable processing charges (including the 3% card processing fee) and costs already incurred. It is not refundable if cancellation is received less than 60 days before the event. Make checks payable to Boardroom QC LLC. Mail or drop off checks at the office: 2212 37th Street, Moline, IL 61265. You can pay by check or in person, or online by card with a 3% processing fee once the request is approved. The card processing fee is non-refundable. Under the Rental Agreement, 50% of the invoice is due within 1 day after signing unless the Owner agrees otherwise in writing. The remaining balance is due no later than 7 days before the event. The signed Rental Agreement controls if it differs from this summary.',
+    ];
+}
+
+function brb_policy_has_legacy_one_day_deadline($text) {
+    $text = (string) $text;
+    return (stripos($text, 'within 1 day') !== false || stripos($text, 'within one (1) day') !== false);
+}
+
+function brb_policy_is_known_old_default($text) {
+    $text = trim((string) $text);
+    if ($text === '') return false;
+    if (in_array($text, brb_known_old_policy_summaries(), true)) return true;
+    if (strpos($text, 'is non-refundable and holds the date') !== false) return true;
+    // Fingerprint a known default that still has the 1-day deposit deadline.
+    // Only if swapping the known sentence yields the current summary; never treat a custom policy as stale.
+    if (!brb_policy_has_legacy_one_day_deadline($text)) return false;
+    $swapped = preg_replace(
+        '/Under the Rental Agreement, 50% of the invoice is due within (?:1|one \(1\)) day after signing unless the Owner agrees otherwise in writing\./i',
+        'Under the Rental Agreement, a 50% booking deposit is due on the Stripe invoice we send you.',
+        $text,
+        1
+    );
+    return is_string($swapped) && $swapped === brb_cancellation_summary();
+}
+
 function brb_policy_needs_refresh($text) {
     $text = (string) $text;
     if (trim($text) === '') return true;
     if (stripos($text, 'PLACEHOLDER') !== false) return true;
     if (stripos($text, 'owner to supply') !== false) return true;
     if (stripos($text, 'Full refund if cancelled 14+') !== false) return true;
+    if (brb_policy_is_known_old_default($text)) return true;
     return false;
 }
 

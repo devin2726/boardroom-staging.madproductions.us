@@ -36,7 +36,7 @@ function brb_tf_reply($q, $more = false) {
 $saved_opt = get_option('brb_settings');
 $saved_ver = get_option('brb_version');
 try {
-    brb_t(BRB_VER === '2.5.105' && version_compare(BRB_VER, '2.5.80', '>'), 'plugin version is 2.5.105');
+    brb_t(BRB_VER === '2.5.106' && version_compare(BRB_VER, '2.5.80', '>'), 'plugin version is 2.5.106');
     brb_t(function_exists('br_ver') && br_ver() === '1.2.53' && strpos((string) file_get_contents(get_template_directory() . '/style.css', false, null, 0, 400), 'Version: 1.2.53') !== false, 'theme version is 1.2.53 (after 1.2.51) in br_ver() and style.css');
 
     $seo_check = br_seo_pages();
@@ -183,6 +183,24 @@ try {
     brb_t(strpos((string) brb_opt('policy'), '2212 37th Street') !== false && strpos((string) brb_opt('policy'), 'at The Boardroom, 2220') === false, 'the stored summary keeps the 2212 office after an upgrade');
     $src = (string) file_get_contents(WP_PLUGIN_DIR . '/boardroom-booking/boardroom-booking.php');
     brb_t(strpos($src, "\$location === BRB_CHECK_ADDRESS) {\n        \$merged['pay_location'] = BRB_VENUE_ADDRESS;") === false, 'the old 2212-to-2220 overwrite is gone from brb_migrate_settings');
+
+    // ---- 2.5.106: stored 2.5.104 policy (1-day deposit deadline) is refreshed; a custom policy is left alone
+    $old_104_policy = 'Bookings are subject to approval. No payment is due until the request is approved. The owner may decline any request. A request does not hold the date. Your date is reserved once your deposit is received. The deposit (50% of the agreed total) holds the date. It is refundable if the Owner receives written cancellation 60 or more days before the event, less any non-refundable processing charges (including the 3% card processing fee) and costs already incurred. It is not refundable if cancellation is received less than 60 days before the event. Make checks payable to Boardroom QC LLC. Mail or drop off checks at the office: 2212 37th Street, Moline, IL 61265. You can pay by check or in person, or online by card with a 3% processing fee once the request is approved. The card processing fee is non-refundable. Under the Rental Agreement, 50% of the invoice is due within 1 day after signing unless the Owner agrees otherwise in writing. The remaining balance is due no later than 7 days before the event. The signed Rental Agreement controls if it differs from this summary.';
+    brb_t(brb_policy_needs_refresh($old_104_policy) && brb_policy_is_known_old_default($old_104_policy) && in_array($old_104_policy, brb_known_old_policy_summaries(), true), 'the 2.5.104 summary is a known old default that needs a refresh');
+    $seed = $base;
+    $seed['policy'] = $old_104_policy;
+    update_option('brb_settings', $seed);
+    update_option('brb_version', '2.5.104');
+    brb_maybe_upgrade();
+    $after = (string) brb_opt('policy');
+    brb_t(strpos($after, 'a 50% booking deposit is due on the Stripe invoice we send you') !== false && stripos($after, 'within 1 day') === false && stripos($after, 'within one (1) day') === false && $after === brb_cancellation_summary(), 'upgrade from 2.5.104 replaces the stored 1-day policy with the Stripe-invoice summary');
+    $custom = 'Staff-edited cancellation policy. Deposits are handled in writing only. The deposit is due within 1 day of our email.';
+    brb_t(!brb_policy_needs_refresh($custom) && !brb_policy_is_known_old_default($custom), 'a custom policy that mentions 1 day is not treated as a known old default');
+    $seed['policy'] = $custom;
+    update_option('brb_settings', $seed);
+    update_option('brb_version', '2.5.104');
+    brb_maybe_upgrade();
+    brb_t((string) brb_opt('policy') === $custom, 'a custom stored policy is left alone on upgrade');
 
     // ---- damage deposit default is $0 (Max, Nov 16; code default set in 2.5.84)
     brb_t(brb_defaults()['damage_deposit_amount'] === '0' && function_exists('brb_ensure_damage_line'), 'damage deposit default is $0 and the damage line helper still exists');
