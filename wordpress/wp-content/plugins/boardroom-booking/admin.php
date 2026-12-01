@@ -2016,6 +2016,9 @@ function brb_admin_settings() {
             }
         }
         $new['mode'] = 'day';
+        if (!in_array((string) ($new['spam_captcha'] ?? ''), ['turnstile', 'recaptcha'], true)) $new['spam_captcha'] = '';
+        $new['spam_captcha_site_key'] = sanitize_text_field((string) ($new['spam_captcha_site_key'] ?? ''));
+        $new['spam_captcha_secret'] = sanitize_text_field((string) ($new['spam_captcha_secret'] ?? ''));
         if (!in_array($new['deposit_type'], ['full', 'percent', 'fixed'], true)) $new['deposit_type'] = 'full';
         $new['min_notice_hours'] = (string) max(0, (int) $new['min_notice_hours']);
         $new['hold_hours'] = (string) max(1, (int) $new['hold_hours']);
@@ -2097,6 +2100,11 @@ function brb_admin_settings() {
             ['weekly_summary', 'Weekly summary email', 'select', ['0' => 'Off', '1' => 'On'], 'Off by default. A weekly email goes to the list below only when this is On and the list has at least one address.'],
             ['weekly_summary_emails', 'Weekly summary recipients', 'textarea', null, 'Optional team list. Separate addresses with a comma, semicolon, or a new line. Leave empty and nothing is sent.'],
         ],
+        'Spam filter' => [
+            ['spam_captcha', 'Optional CAPTCHA', 'select', ['' => 'Off (default)', 'turnstile' => 'Cloudflare Turnstile', 'recaptcha' => 'Google reCAPTCHA v2'], 'Off by default. The contact form, Hold a Date form, and Walter lead form already use a hidden honeypot, a signed timing token, a per-IP rate limit, and message checks. Those do not need an outside account. Turnstile or reCAPTCHA only runs if you choose one and add both keys below. Ask Max before creating a Cloudflare or Google account.'],
+            ['spam_captcha_site_key', 'CAPTCHA site key', 'text', null, 'Leave empty while CAPTCHA is off. The plugin does not ship with keys.'],
+            ['spam_captcha_secret', 'CAPTCHA secret key', 'text', null, 'Leave empty while CAPTCHA is off. This is stored in WordPress settings on this site only. It is not printed in public pages or in the spam log.'],
+        ],
         'Calendar and policy' => [
             ['blackouts', 'Blackout dates (YYYY-MM-DD, one per line)', 'textarea', null, 'Saved dates stay in the database when the plugin is updated. Emptying this box does not delete them unless you tick the box under it.'],
             ['policy', 'Cancellation policy', 'textarea', null, 'Shown before a guest saves a date, and included in emails.'],
@@ -2135,6 +2143,7 @@ function brb_admin_settings() {
         }
         echo '</table>';
     }
+    echo brb_spam_admin_summary_html();
     brb_admin_calendar_rate_fields();
     brb_admin_quote_rates_fields();
     echo '<p><button class="button button-primary" name="brb_save" value="1">Save settings</button></p></form>';

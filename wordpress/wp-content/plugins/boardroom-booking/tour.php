@@ -140,9 +140,15 @@ function brb_tour_recipients() {
 function brb_tour_submit($input) {
     if (!is_array($input)) $input = [];
     if (!brb_public_writes_open()) return new WP_Error('staging', brb_staging_guest_message());
-    if (trim((string) ($input['company'] ?? '')) !== '') return new WP_Error('spam', 'Ignored.');
-    $block = brb_tour_rate_block();
-    if ($block !== '') return new WP_Error($block, $block === 'soon' ? 'Please wait a moment and try the form again.' : 'Please wait a little while and try again.');
+    if (!brb_spam_releasing()) {
+        $spam = brb_spam_guard($input, 'contact');
+        if (is_wp_error($spam)) return $spam;
+        $block = brb_tour_rate_block();
+        if ($block !== '') {
+            brb_spam_log('contact', 'rate');
+            return new WP_Error($block, $block === 'soon' ? 'Please wait a moment and try the form again.' : 'Please wait a little while and try again.');
+        }
+    }
 
     $name = sanitize_text_field((string) ($input['name'] ?? ''));
     $raw_email = trim((string) ($input['email'] ?? ''));
@@ -257,6 +263,7 @@ function brb_inquiry_guest_ack_clear($id, $stamp) {
     ));
 }
 function brb_send_inquiry_guest_ack($row) {
+    if (brb_spam_releasing()) return false;
     $id = 0;
     $stamp = '';
     try {
@@ -323,6 +330,7 @@ function brb_tour_message($code) {
         'preferred' => 'Please choose a preferred date.',
         'soon' => 'Please wait a moment and try the form again.',
         'hour' => 'Please wait a little while and try again.',
+        'expired' => 'Session expired, please try again.',
     ];
     if ($code === 'prohibited' && function_exists('brb_chat_safety_refusal')) return brb_chat_safety_refusal();
     if ($code === 'care' && function_exists('brb_chat_safety_catalog')) {
@@ -338,39 +346,51 @@ function brb_tour_form() {
     if (isset($_GET['inquiry'])) $code = sanitize_key(wp_unslash($_GET['inquiry']));
     elseif (isset($_GET['tour'])) $code = sanitize_key(wp_unslash($_GET['tour']));
     $message = brb_tour_message($code);
+    $kept = brb_spam_kept_from_request();
+    $name = brb_spam_kept_value($kept, 'name');
+    $email = brb_spam_kept_value($kept, 'email');
+    $preferred = brb_spam_kept_value($kept, 'preferred');
+    $party = brb_spam_kept_value($kept, 'party_size');
+    $body = brb_spam_kept_value($kept, 'message');
+    if ($body === '') $body = brb_spam_kept_value($kept, 'notes');
     ob_start();
     echo '<section class="inquiry-block">';
     if ($message !== '') echo '<div class="notice">' . esc_html($message) . '</div>';
     echo '<form class="form" method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
     echo '<input type="hidden" name="action" value="brb_tour">';
     wp_nonce_field('brb_tour', '_brb_tour');
-    echo '<label class="hp">Company<input name="company" tabindex="-1" autocomplete="off"></label>';
-    echo '<label>Name*<input name="name" required maxlength="190" autocomplete="name"></label>';
-    echo '<label>Email*<input type="email" name="email" required maxlength="190" autocomplete="email"></label>';
-    echo '<label>Preferred Dates<input type="date" name="preferred"></label>';
-    echo '<label>Guests<input type="number" name="party_size" min="1" max="200"></label>';
-    echo '<label>Message*<textarea name="message" rows="5" maxlength="4000" required></textarea></label>';
+    echo brb_spam_fields_html(true);
+    echo '<label>Name*<input name="name" required maxlength="190" autocomplete="name" value="' . esc_attr($name) . '"></label>';
+    echo '<label>Email*<input type="email" name="email" required maxlength="190" autocomplete="email" value="' . esc_attr($email) . '"></label>';
+    echo '<label>Preferred Dates<input type="date" name="preferred" value="' . esc_attr($preferred) . '"></label>';
+    echo '<label>Guests<input type="number" name="party_size" min="1" max="200" value="' . esc_attr($party) . '"></label>';
+    echo '<label>Message*<textarea name="message" rows="5" maxlength="4000" required>' . esc_textarea($body) . '</textarea></label>';
     echo '<button class="btn" type="submit">Send</button>';
     echo '</form></section>';
     return ob_get_clean();
 }
 add_shortcode('boardroom_tour', 'brb_tour_form');
 
-function brb_tour_redirect($code) {
+function brb_tour_redirect($code, $keep_token = '') {
     $url = home_url('/contact/');
     if ($code !== '') $url = add_query_arg('inquiry', $code, $url);
+    if ($keep_token !== '') $url = add_query_arg('brb_keep', $keep_token, $url);
     wp_safe_redirect($url);
     exit;
 }
 function brb_tour_post() {
     $nonce = isset($_POST['_brb_tour']) ? sanitize_text_field(wp_unslash($_POST['_brb_tour'])) : '';
     if (!wp_verify_nonce($nonce, 'brb_tour')) brb_tour_redirect('');
-    $result = brb_tour_submit(wp_unslash($_POST));
+    $posted = wp_unslash($_POST);
+    $result = brb_tour_submit($posted);
     if (is_wp_error($result)) {
         $code = $result->get_error_code();
-        if ($code === 'spam') brb_tour_redirect('');
+        $keep = '';
+        if (in_array($code, ['soon', 'hour'], true)) $keep = brb_spam_keep_store($posted, 'contact');
+        if ($code === 'spam') brb_tour_redirect('ok');
+        if ($code === 'expired') brb_tour_redirect('expired');
         if (!brb_tour_message($code)) $code = 'missing';
-        brb_tour_redirect($code);
+        brb_tour_redirect($code, $keep);
     }
     brb_tour_redirect('ok');
 }
@@ -408,6 +428,8 @@ function brb_admin_tours() {
     if (!current_user_can('manage_options')) return;
     $id = isset($_GET['id']) ? (int) $_GET['id'] : 0;
     echo '<div class="wrap"><h1>Inquiries</h1>';
+    echo brb_spam_hold_admin_html();
+    echo brb_spam_admin_summary_html();
     echo '<p>An inquiry stays in this list until you open it and delete it.</p>';
     if (!empty($_GET['brb_note'])) echo '<div class="notice notice-info"><p>' . esc_html(wp_unslash($_GET['brb_note'])) . '</p></div>';
     if ($id) brb_admin_tour_detail($id);

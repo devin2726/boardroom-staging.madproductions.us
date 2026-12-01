@@ -138,3 +138,4 @@ body.brb-pay-page-body #ask-walter{display:none!important}
 .brb-guest .brb-walk-claim{margin:0 0 10px}
 .brb-guest .brb-walk-claim .brb-check{display:flex;align-items:center;gap:8px;font-weight:600;font-size:18px;min-height:44px}
 .brb-guest .brb-walk-claim input{width:20px;height:20px;margin:0}
+.brb .hp,.brb-card .hp{position:absolute;left:-9999px;height:0;overflow:hidden}

@@ -38,7 +38,7 @@ function brb_chat_reply($text, $history = []) {
 }
 
 try {
-    brb_t(get_option('brb_version') === '2.5.102', 'plugin storage version is 2.5.102');
+    brb_t(get_option('brb_version') === '2.5.104', 'plugin storage version is 2.5.104');
     putenv('BRB_ENV=production');
     $_ENV['BRB_ENV'] = 'production';
     $_SERVER['BRB_ENV'] = 'production';
@@ -353,7 +353,7 @@ try {
         'email' => 'chat-spam@example.com',
         'note' => 'Buy now',
         'consent' => '1',
-        'company' => 'Spam Co',
+        brb_spam_honeypot_name() => 'Spam Co',
     ]);
     $after = (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . brb_tour_table() . ' WHERE email=%s', 'chat-spam@example.com'));
     brb_t(is_array($spam) && empty($spam['stored']) && $after === $before, 'a honeypot submission is not stored');

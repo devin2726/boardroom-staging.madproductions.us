@@ -2,11 +2,11 @@
 /**
  * Plugin Name: Boardroom Booking
  * Description: Self-hosted direct booking for The Boardroom — full-day blocks, availability calendar, agreed prices, approval before payment, blackout dates, and emails.
- * Version: 2.5.102
+ * Version: 2.5.104
  * Author: Boardroom QC LLC
  */
 if (!defined('ABSPATH')) exit;
-define('BRB_VER', '2.5.102');
+define('BRB_VER', '2.5.104');
 function brb_reserve_explainer_steps() {
     if (function_exists('brb_walkthrough_mode') && brb_walkthrough_mode()) return brb_walk_steps();
     return [
@@ -58,6 +58,7 @@ define('BRB_MAPS_URL', 'https://maps.app.goo.gl/nVqUsGTcy48nPzc18');
 define('BRB_MAPS_LAT', '41.4913116');
 define('BRB_MAPS_LNG', '-90.4820481');
 require_once __DIR__ . '/legal-content.php';
+require_once __DIR__ . '/spam-filter.php';
 require_once __DIR__ . '/tour.php';
 require_once __DIR__ . '/stripe.php';
 require_once __DIR__ . '/chat.php';
@@ -202,6 +203,9 @@ function brb_defaults() {
         'ga_property_id' => '',
         'weekly_summary' => '0',
         'weekly_summary_emails' => '',
+        'spam_captcha' => '',
+        'spam_captcha_site_key' => '',
+        'spam_captcha_secret' => '',
     ];
 }
 function brb_legacy_keys() {
@@ -1850,9 +1854,11 @@ add_action('init', 'brb_maybe_upgrade', 1);
 add_action('template_redirect', 'brb_legacy_book_redirect', 0);
 add_action('template_redirect', 'brb_legacy_legal_redirect');
 register_activation_hook(__FILE__, 'brb_maybe_upgrade');
+register_activation_hook(__FILE__, 'brb_spam_hold_schedule_cron');
 register_deactivation_hook(__FILE__, function () {
     wp_clear_scheduled_hook('brb_cron_expire');
     wp_clear_scheduled_hook('brb_cron_checklist');
+    brb_spam_hold_unschedule_cron();
 });
 add_action('init', function () {
     if (get_option('brb_version') !== BRB_VER) return;
@@ -3665,6 +3671,8 @@ function brb_insert_booking($r, $q, $guest, $source = 'online', $notify = true, 
 }
 function brb_process_public_booking($post) {
     if (!brb_public_writes_open()) return new WP_Error('staging', brb_staging_guest_message());
+    $spam = brb_spam_guard($post, 'book');
+    if (is_wp_error($spam)) return $spam;
     if (empty($post['policy'])) return new WP_Error('policy', 'Please agree to the Terms, the Rental Agreement and the Privacy Policy.');
     $r = brb_build_range($post, ['public' => true]);
     if (is_wp_error($r)) return $r;
@@ -3691,7 +3699,7 @@ function brb_process_public_booking($post) {
         // 2.5.91: the price is quoted in person at the walk-through; staff set it with Agreed price.
         $q = array_merge($q, ['subtotal' => 0, 'cleaning' => 0, 'tax' => 0, 'total' => 0, 'due' => 0, 'price_set' => 0]);
     }
-    return brb_insert_booking($r, $q, [
+    $created = brb_insert_booking($r, $q, [
         'walk_days' => $walk['walk_days'],
         'walk_window' => $walk['walk_window'],
         'guest_says_returning' => $guest_says_returning,
@@ -3707,19 +3715,34 @@ function brb_process_public_booking($post) {
         'end_time' => $screen['end_time'],
         'host_age' => $screen['host_age'],
         'event_about' => $screen['event_about'],
-    ], 'online', true, true);
+    ], 'online', brb_spam_releasing() ? 'staff' : true, true);
+    return $created;
 }
 add_action('admin_post_nopriv_brb_book', 'brb_handle_book');
 add_action('admin_post_brb_book', 'brb_handle_book');
 function brb_handle_book() {
     $back = wp_get_referer() ?: brb_book_url();
     if (!wp_verify_nonce($_POST['_brb'] ?? '', 'brb_book')) wp_die('Session expired, please try again.');
-    $fail = function ($m) use ($back) {
-        wp_safe_redirect(add_query_arg('br_err', rawurlencode($m), $back));
+    $posted = wp_unslash($_POST);
+    $fail = function ($m, $keep_token = '') use ($back) {
+        $url = add_query_arg('br_err', rawurlencode($m), $back);
+        if ($keep_token !== '') $url = add_query_arg('brb_keep', $keep_token, $url);
+        wp_safe_redirect($url);
         exit;
     };
-    $result = brb_process_public_booking(wp_unslash($_POST));
+    $rate = brb_spam_rate_error('book');
+    if ($rate) $fail($rate->get_error_message(), brb_spam_keep_store($posted, 'book'));
+    $result = brb_process_public_booking($posted);
+    if (is_wp_error($result) && $result->get_error_code() === 'spam') {
+        wp_safe_redirect(add_query_arg('br_received', '1', brb_book_url()));
+        exit;
+    }
+    if (is_wp_error($result) && $result->get_error_code() === 'expired') wp_die('Session expired, please try again.');
+    if (is_wp_error($result) && in_array($result->get_error_code(), ['soon', 'hour'], true)) {
+        $fail($result->get_error_message(), brb_spam_keep_store($posted, 'book'));
+    }
     if (is_wp_error($result) || !$result) $fail(is_wp_error($result) ? $result->get_error_message() : 'Could not save the booking. Please try again.');
+    brb_spam_rate_bump('book');
     wp_safe_redirect(add_query_arg('br_token', $result->token, brb_book_url()));
     exit;
 }
@@ -4287,12 +4310,13 @@ function brb_home_calendar_html() {
 add_shortcode('boardroom_booking', function () {
     brb_enqueue_public_calendar();
     ob_start();
-    echo '<div class="brb' . (!empty($_GET['br_token']) ? ' brb-status' : '') . '">';
-    if (empty($_GET['br_token'])) echo brb_how_booking_works_html();
+    echo '<div class="brb' . ((!empty($_GET['br_token']) || !empty($_GET['br_received'])) ? ' brb-status' : '') . '">';
+    if (empty($_GET['br_token']) && empty($_GET['br_received'])) echo brb_how_booking_works_html();
     if (!empty($_GET['br_err'])) echo '<div class="brb-alert brb-err">' . esc_html(wp_unslash($_GET['br_err'])) . '</div>';
     if (!empty($_GET['br_addon'])) brb_view_addon(sanitize_text_field(wp_unslash($_GET['br_addon'])));
     elseif (!empty($_GET['br_pay'])) brb_view_pay(sanitize_text_field(wp_unslash($_GET['br_pay'])), sanitize_text_field(wp_unslash($_GET['br_sig'] ?? '')));
     elseif (!empty($_GET['br_token'])) brb_view_confirmation(sanitize_text_field(wp_unslash($_GET['br_token'])));
+    elseif (!empty($_GET['br_received'])) brb_view_spam_quiet_thanks();
     elseif (!empty($_GET['date']) && brb_public_date_is_open(sanitize_text_field(wp_unslash($_GET['date'])))) brb_view_quote();
     else brb_view_select();
     echo '</div>';
@@ -4358,6 +4382,7 @@ function brb_echo_lines($lines) {
 function brb_view_quote() {
     $o = brb_opt();
     $in = wp_unslash($_GET);
+    $kept = brb_spam_kept_from_request();
     $r = brb_build_range($in, ['public' => true]);
     if (is_wp_error($r)) {
         echo '<div class="brb-alert brb-err">' . esc_html($r->get_error_message()) . '</div>';
@@ -4393,19 +4418,20 @@ function brb_view_quote() {
       <?php else: ?>
       <form class="brb-card brb-guest" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
         <h3><?php echo brb_walkthrough_mode() ? 'Hold a Date' : 'Guest details'; ?></h3>
-        <input type="hidden" name="action" value="brb_book"><?php wp_nonce_field('brb_book', '_brb');
+        <input type="hidden" name="action" value="brb_book"><?php wp_nonce_field('brb_book', '_brb'); echo brb_spam_fields_html();
         foreach (['date', 'type', 'guests'] as $k) {
             if (isset($in[$k])) printf('<input type="hidden" name="%s" value="%s">', esc_attr($k), esc_attr($in[$k]));
         } ?>
-        <div class="brb-field"><label>Full name<span class="brb-req">*</span><input name="name" required autocomplete="name"></label></div>
-        <div class="brb-field"><label>Email<span class="brb-req">*</span><input type="email" name="email" required autocomplete="email"></label></div>
-        <div class="brb-field"><label>Phone<span class="brb-req">*</span><input type="tel" name="phone" required autocomplete="tel" maxlength="50"></label></div>
-        <div class="brb-field"><label class="brb-check"><input type="checkbox" name="free_admission" value="1" required><span class="brb-check-copy"><strong>Free to attend</strong><span class="brb-callout"><?php echo esc_html(brb_free_admission_rule()); ?></span></span></label></div>
-        <div class="brb-field"><label>Tell us about your event<span class="brb-req">*</span><textarea name="event_about" rows="4" required></textarea></label></div>
+
+        <div class="brb-field"><label>Full name<span class="brb-req">*</span><input name="name" required autocomplete="name" value="<?php echo esc_attr(brb_spam_kept_value($kept, 'name')); ?>"></label></div>
+        <div class="brb-field"><label>Email<span class="brb-req">*</span><input type="email" name="email" required autocomplete="email" value="<?php echo esc_attr(brb_spam_kept_value($kept, 'email')); ?>"></label></div>
+        <div class="brb-field"><label>Phone<span class="brb-req">*</span><input type="tel" name="phone" required autocomplete="tel" maxlength="50" value="<?php echo esc_attr(brb_spam_kept_value($kept, 'phone')); ?>"></label></div>
+        <div class="brb-field"><label class="brb-check"><input type="checkbox" name="free_admission" value="1" required<?php echo brb_spam_kept_value($kept, 'free_admission') === '1' ? ' checked' : ''; ?>><span class="brb-check-copy"><strong>Free to attend</strong><span class="brb-callout"><?php echo esc_html(brb_free_admission_rule()); ?></span></span></label></div>
+        <div class="brb-field"><label>Tell us about your event<span class="brb-req">*</span><textarea name="event_about" rows="4" required><?php echo esc_textarea(brb_spam_kept_value($kept, 'event_about')); ?></textarea></label></div>
         <?php if (brb_walkthrough_mode()) echo brb_walk_fields_html(); ?>
         <p class="brb-callout"><?php echo esc_html(brb_approval_line()); ?> <?php echo esc_html(brb_request_open_line()); ?></p>
-        <div class="brb-field"><label class="brb-check"><input type="checkbox" name="waiver" value="1" required><span class="brb-check-copy"><strong>Assumption of risk</strong><span class="brb-callout">I and my guests assume all risk. The Boardroom is not responsible for injury, loss, or equipment issues, such as the ice maker or wifi, that affect an event.</span></span></label></div>
-        <div class="brb-field"><label class="brb-check"><input type="checkbox" name="policy" value="1" required><span class="brb-check-copy"><strong>I agree</strong><span class="brb-callout">I agree to the <a href="<?php echo esc_url(home_url('/terms/')); ?>" target="_blank" rel="noopener">Terms</a>, the <a href="<?php echo esc_url(home_url('/rental-agreement/')); ?>" target="_blank" rel="noopener">Rental Agreement</a> and the <a href="<?php echo esc_url(home_url('/privacy/')); ?>" target="_blank" rel="noopener">Privacy Policy</a>.</span></span></label></div>
+        <div class="brb-field"><label class="brb-check"><input type="checkbox" name="waiver" value="1" required<?php echo brb_spam_kept_value($kept, 'waiver') === '1' ? ' checked' : ''; ?>><span class="brb-check-copy"><strong>Assumption of risk</strong><span class="brb-callout">I and my guests assume all risk. The Boardroom is not responsible for injury, loss, or equipment issues, such as the ice maker or wifi, that affect an event.</span></span></label></div>
+        <div class="brb-field"><label class="brb-check"><input type="checkbox" name="policy" value="1" required<?php echo brb_spam_kept_value($kept, 'policy') === '1' ? ' checked' : ''; ?>><span class="brb-check-copy"><strong>I agree</strong><span class="brb-callout">I agree to the <a href="<?php echo esc_url(home_url('/terms/')); ?>" target="_blank" rel="noopener">Terms</a>, the <a href="<?php echo esc_url(home_url('/rental-agreement/')); ?>" target="_blank" rel="noopener">Rental Agreement</a> and the <a href="<?php echo esc_url(home_url('/privacy/')); ?>" target="_blank" rel="noopener">Privacy Policy</a>.</span></span></label></div>
         <button class="brb-btn" type="submit"><?php echo brb_walkthrough_mode() ? 'Send Hold a Date request' : 'Submit request'; ?></button>
       </form>
       <?php endif; ?>
