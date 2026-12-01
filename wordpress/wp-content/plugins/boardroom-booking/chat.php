@@ -1965,8 +1965,12 @@ function brb_chat_thanks() {
 function brb_chat_save_lead($input) {
     if (!is_array($input)) $input = [];
     if (!brb_public_writes_open()) return new WP_Error('staging', brb_staging_guest_message());
-    if (trim((string) ($input['company'] ?? '')) !== '') {
-        return ['ok' => true, 'stored' => false, 'message' => brb_chat_thanks()];
+    if (!brb_spam_releasing()) {
+        $spam = brb_spam_guard($input, 'chat-lead');
+        if (is_wp_error($spam)) {
+            if (in_array($spam->get_error_code(), ['captcha', 'soon', 'hour', 'expired'], true)) return $spam;
+            return ['ok' => true, 'stored' => false, 'message' => brb_chat_thanks()];
+        }
     }
     $name = sanitize_text_field((string) ($input['name'] ?? ''));
     $raw_email = trim((string) ($input['email'] ?? ''));
@@ -2180,7 +2184,7 @@ function brb_chat_markup($mode = 'float', $details_target = '') {
     } else {
         if (!$inline) echo '<button type="button" class="brb-chat-lead-toggle" aria-expanded="false" aria-controls="brb-chat-lead">Leave your details</button>';
         echo '<form class="brb-chat-lead" id="brb-chat-lead" hidden>';
-        echo '<p class="brb-chat-hp" aria-hidden="true"><label>Company<input name="company" tabindex="-1" autocomplete="off"></label></p>';
+        echo brb_spam_fields_html(true, 'brb-chat-hp');
         echo '<label>Name*<input name="name" maxlength="190" autocomplete="name" required></label>';
         echo '<label>Email*<input type="email" name="email" maxlength="190" autocomplete="email" required></label>';
         echo '<label>Phone (optional)<input name="phone" maxlength="50" autocomplete="tel"></label>';
