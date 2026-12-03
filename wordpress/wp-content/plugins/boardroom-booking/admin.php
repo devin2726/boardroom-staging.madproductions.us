@@ -530,7 +530,10 @@ function brb_admin_router() {
 }
 function brb_admin_list_kind() {
     $k = sanitize_key($_GET['entries'] ?? '');
-    return in_array($k, ['bookings', 'calendar'], true) ? $k : 'all';
+    return in_array($k, ['bookings', 'calendar', 'public'], true) ? $k : 'all';
+}
+function brb_admin_list_include_past() {
+    return sanitize_key($_GET['past'] ?? '') === '1';
 }
 function brb_admin_list_calendar_source($type) {
     if ($type === 'reserved') return 'Calendar - Reserved';
@@ -628,12 +631,97 @@ function brb_admin_list_calendar_items($q = '') {
 }
 function brb_admin_list_query($extra = []) {
     $args = ['page' => 'brb'];
-    foreach (['status', 'q', 'orderby', 'order', 'paged', 'entries'] as $key) {
+    foreach (['status', 'q', 'orderby', 'order', 'paged', 'entries', 'past'] as $key) {
         if (!isset($extra[$key])) continue;
         if ($extra[$key] === '' || $extra[$key] === null) continue;
         $args[$key] = $extra[$key];
     }
     return admin_url('admin.php?' . http_build_query($args));
+}
+function brb_admin_list_view_buttons($kind, $f = '', $q = '', $orderby = '', $order = '') {
+    echo '<p style="margin-top:12px">';
+    foreach (['all' => 'All', 'bookings' => 'Bookings only', 'calendar' => 'Calendar only', 'public' => 'Shown on public calendar'] as $k => $l) {
+        $url = brb_admin_list_query([
+            'entries' => $k === 'all' ? '' : $k,
+            'status' => ($kind === 'calendar' || $kind === 'public' || $k === 'public') ? '' : $f,
+            'q' => $q,
+            'orderby' => ($kind === 'public' || $k === 'public') ? '' : $orderby,
+            'order' => ($kind === 'public' || $k === 'public') ? '' : $order,
+        ]);
+        printf('<a class="button%s" href="%s">%s</a> ', $kind === $k ? ' button-primary' : '', esc_url($url), esc_html($l));
+    }
+    echo '</p>';
+}
+function brb_admin_public_calendar_list() {
+    $q = sanitize_text_field(wp_unslash($_GET['q'] ?? ''));
+    $include_past = brb_admin_list_include_past();
+    $per = 50;
+    $paged = max(1, (int) ($_GET['paged'] ?? 1));
+    $items = brb_public_calendar_entries($include_past);
+    if ($q !== '') {
+        $items = array_values(array_filter($items, function ($item) use ($q) {
+            return brb_public_calendar_entry_matches($item, $q);
+        }));
+    }
+    $total = count($items);
+    $pages = max(1, (int) ceil($total / $per));
+    if ($paged > $pages) $paged = $pages;
+    $offset = ($paged - 1) * $per;
+    $page_items = array_slice($items, $offset, $per);
+    $base_args = ['entries' => 'public', 'q' => $q, 'past' => $include_past ? '1' : ''];
+    echo '<div class="wrap"><h1 class="wp-heading-inline">Bookings</h1> <a class="page-title-action" href="' . esc_url(admin_url('admin.php?page=brb-new')) . '">Add booking</a>';
+    brb_admin_note();
+    echo '<form method="get" class="brb-booking-search" style="margin-top:12px">';
+    echo '<input type="hidden" name="page" value="brb">';
+    echo '<input type="hidden" name="entries" value="public">';
+    if ($include_past) echo '<input type="hidden" name="past" value="1">';
+    echo '<label for="brb-q">Search <input id="brb-q" name="q" value="' . esc_attr($q) . '" placeholder="Name, BR-#, type, or status"></label> ';
+    echo '<button class="button">Search</button></form>';
+    brb_admin_list_view_buttons('public', '', $q);
+    $past_on = brb_admin_list_query(array_merge($base_args, ['past' => '1', 'paged' => 1]));
+    $past_off = brb_admin_list_query(['entries' => 'public', 'q' => $q, 'paged' => 1]);
+    echo '<p>';
+    if ($include_past) {
+        echo '<a class="button button-primary" href="' . esc_url($past_off) . '">Hide past dates</a> ';
+        echo '<span class="description">Past dates are listed after upcoming ones, most recent first.</span>';
+    } else {
+        echo '<a class="button" href="' . esc_url($past_on) . '">Include past dates</a> ';
+        echo '<span class="description">Upcoming first. This list is only the booked events, holds, and blocks that guests see on the public calendar.</span>';
+    }
+    echo '</p>';
+    echo '<style>.brb-pubcal-booked{background:#c62828;color:#fff}.brb-pubcal-hold{background:#f9a825;color:#1d1d1f}.brb-pubcal-blocked{background:#555;color:#fff}.brb-pubcal-type{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600}.brb-pubcal-past td{color:#646970}</style>';
+    echo '<table class="widefat striped"><thead><tr><th>When</th><th>Type</th><th>Guest or label</th><th>Status</th><th></th></tr></thead><tbody>';
+    if (!$page_items) {
+        echo '<tr><td colspan="5">No booked or blocked dates on the public calendar.</td></tr>';
+    }
+    $today = brb_now()->setTime(0, 0);
+    foreach ($page_items as $item) {
+        $ended = new DateTimeImmutable($item['end_dt'], brb_tz());
+        $is_past = $ended <= $today;
+        $type = (string) ($item['type'] ?? 'blocked');
+        $type_class = 'brb-pubcal-type brb-pubcal-' . preg_replace('/[^a-z]/', '', $type);
+        printf(
+            '<tr class="%s"><td><a href="%s">%s</a></td><td><span class="%s">%s</span></td><td><a href="%s">%s</a></td><td><span class="brb-badge">%s</span></td><td><a class="button button-small" href="%s">Open</a></td></tr>',
+            $is_past ? 'brb-pubcal-past' : 'brb-pubcal-row',
+            esc_url($item['href']),
+            esc_html($item['when']),
+            esc_attr($type_class),
+            esc_html(brb_public_calendar_type_label($type)),
+            esc_url($item['href']),
+            esc_html($item['name']),
+            esc_html($item['status_label']),
+            esc_url($item['href'])
+        );
+    }
+    echo '</tbody></table>';
+    if ($pages > 1) {
+        echo '<p class="brb-pager">';
+        echo esc_html($total . ' entries. Page ' . $paged . ' of ' . $pages . '. ');
+        if ($paged > 1) echo '<a class="button" href="' . esc_url(brb_admin_list_query(array_merge($base_args, ['paged' => $paged - 1]))) . '">Previous</a> ';
+        if ($paged < $pages) echo '<a class="button" href="' . esc_url(brb_admin_list_query(array_merge($base_args, ['paged' => $paged + 1]))) . '">Next</a>';
+        echo '</p>';
+    }
+    echo '</div>';
 }
 function brb_admin_list() {
     global $wpdb;
@@ -642,6 +730,10 @@ function brb_admin_list() {
     if (!in_array($f, $allowed, true)) $f = '';
     $q = sanitize_text_field(wp_unslash($_GET['q'] ?? ''));
     $kind = brb_admin_list_kind();
+    if ($kind === 'public') {
+        brb_admin_public_calendar_list();
+        return;
+    }
     $orderby = sanitize_key($_GET['orderby'] ?? 'when');
     $order = strtolower((string) ($_GET['order'] ?? 'desc')) === 'asc' ? 'asc' : 'desc';
     $per = 50;
@@ -751,12 +843,7 @@ function brb_admin_list() {
     if ($kind !== 'all') echo '<input type="hidden" name="entries" value="' . esc_attr($kind) . '">';
     echo '<label for="brb-q">Search <input id="brb-q" name="q" value="' . esc_attr($q) . '" placeholder="Name, email, phone, BR-#, or calendar name"></label> ';
     echo '<button class="button">Search</button></form>';
-    echo '<p style="margin-top:12px">';
-    foreach (['all' => 'All', 'bookings' => 'Bookings only', 'calendar' => 'Calendar only'] as $k => $l) {
-        $url = brb_admin_list_query(['entries' => $k === 'all' ? '' : $k, 'status' => $kind === 'calendar' ? '' : $f, 'q' => $q, 'orderby' => $orderby, 'order' => $order]);
-        printf('<a class="button%s" href="%s">%s</a> ', $kind === $k ? ' button-primary' : '', esc_url($url), esc_html($l));
-    }
-    echo '</p>';
+    brb_admin_list_view_buttons($kind, $f, $q, $orderby, $order);
     echo '<p>';
     $filters = ['' => 'All statuses', 'review' => 'Pending review', 'approved' => 'Approved, deposit due', 'deposit_paid' => 'Deposit paid', 'paid' => 'Paid in full', 'declined' => 'Declined', 'cancelled' => 'Cancelled', 'expired' => 'Expired', 'spam' => 'Flagged as spam/joke', 'card_review' => 'Needs staff review'];
     foreach ($filters as $k => $l) {

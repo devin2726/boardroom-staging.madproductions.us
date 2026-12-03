@@ -2,11 +2,11 @@
 /**
  * Plugin Name: Boardroom Booking
  * Description: Self-hosted direct booking for The Boardroom — full-day blocks, availability calendar, agreed prices, approval before payment, blackout dates, and emails.
- * Version: 2.5.103
+ * Version: 2.5.107
  * Author: Boardroom QC LLC
  */
 if (!defined('ABSPATH')) exit;
-define('BRB_VER', '2.5.103');
+define('BRB_VER', '2.5.107');
 function brb_reserve_explainer_steps() {
     return [
         'Pick a date. Prices are on the calendar.',
@@ -71,6 +71,7 @@ require_once __DIR__ . '/staff.php';
 require_once __DIR__ . '/staff-flow.php';
 require_once __DIR__ . '/staff-edit.php';
 require_once __DIR__ . '/author-privacy.php';
+require_once __DIR__ . '/public-calendar.php';
 define('BRB_URL', plugin_dir_url(__FILE__));
 
 function brb_table() { global $wpdb; return $wpdb->prefix . 'br_bookings'; }
@@ -4067,60 +4068,22 @@ add_action('rest_api_init', function () {
     ]);
 });
 function brb_rest_availability($req) {
-    global $wpdb;
     $m = (is_string($req['month'] ?? null) && preg_match('/^\d{4}-\d{2}$/', $req['month'])) ? $req['month'] : wp_date('Y-m', null, brb_tz());
     $tz = brb_tz();
     $first = new DateTimeImmutable($m . '-01 00:00:00', $tz);
     $next = $first->modify('+1 month');
-    list($block, $args) = brb_blocking_sql();
-    $sql = 'SELECT start_dt,end_dt FROM ' . brb_table() . " WHERE start_dt < %s AND end_dt > %s AND $block";
-    $params = array_merge([$next->format('Y-m-d H:i:s'), $first->format('Y-m-d H:i:s')], $args);
-    $rows = $wpdb->get_results($wpdb->prepare($sql, $params));
-    $hold_rows = $wpdb->get_results($wpdb->prepare(
-        'SELECT start_dt, end_dt, hold_type FROM ' . brb_hold_table() . ' WHERE start_dt < %s AND end_dt > %s' . brb_hold_live_sql(),
-        $next->format('Y-m-d H:i:s'),
-        $first->format('Y-m-d H:i:s')
-    ));
+    $occ = brb_public_calendar_occupancy($first, $next);
     $o = brb_opt();
-    $bo = brb_blackouts();
     $today = brb_now()->setTime(0, 0);
     $days = [];
     for ($d = $first; $d < $next; $d = $d->modify('+1 day')) {
         $k = $d->format('Y-m-d');
-        $busy = [];
-        $open = $d->setTime((int) $o['open_hour'], 0);
-        $close = $d->setTime((int) $o['close_hour'], 0);
-        $full = false;
-        $blocked_hold = false;
-        $booked_span = false;
-        $mark = function ($r) use ($d, $tz, $open, $close, &$busy, &$full, &$booked_span, &$blocked_hold) {
-            $s = new DateTimeImmutable($r->start_dt, $tz);
-            $e = new DateTimeImmutable($r->end_dt, $tz);
-            $dayEnd = $d->modify('+1 day');
-            if (!($s < $dayEnd && $e > $d)) return;
-            if (($r->hold_type ?? '') === 'blocked') {
-                $blocked_hold = true;
-                return;
-            }
-            $booked_span = true;
-            if ($s <= $open && $e >= $close) $full = true;
-            $busy[] = [
-                max(0, (int) floor(($s->getTimestamp() - $d->getTimestamp()) / 3600)),
-                min(24, (int) ceil(($e->getTimestamp() - $d->getTimestamp()) / 3600)),
-            ];
-        };
-        foreach ($rows as $r) $mark($r);
-        foreach ((array) $hold_rows as $r) $mark($r);
+        $state = brb_public_calendar_day_state($d, $occ, $today);
         $slot = brb_slot_info($d);
-        if ($d < $today) $st = 'past';
-        elseif (in_array($k, $bo, true) || $blocked_hold) $st = 'blocked';
-        elseif ($full || $booked_span) $st = 'booked';
-        elseif (!$slot['any']) $st = 'soon';
-        else $st = 'free';
         $full_price = brb_rate_for_date($k, 'full');
         $days[$k] = [
-            'status' => $st,
-            'busy' => $busy,
+            'status' => $state['status'],
+            'busy' => $state['busy'],
             'day_ok' => (bool) $slot['day_ok'],
             'first_hour' => $slot['first_hour'],
             'price' => $full_price === null ? '' : brb_whole_money($full_price),
