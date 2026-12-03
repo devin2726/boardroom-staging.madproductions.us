@@ -37,8 +37,8 @@ try {
     $_SERVER['BRB_ENV'] = 'production';
     if (function_exists('brb_install')) brb_install();
 
-    brb_t(defined('BRB_VER') && BRB_VER === '2.5.106', 'BRB_VER is 2.5.106');
-    brb_t(get_option('brb_version') === '2.5.106', 'plugin storage version is 2.5.106');
+    brb_t(defined('BRB_VER') && BRB_VER !== '', 'BRB_VER is defined');
+    brb_t(get_option('brb_version') === BRB_VER, 'plugin storage version matches BRB_VER');
     brb_t((string) brb_opt('spam_captcha') === '' && (string) brb_opt('spam_captcha_site_key') === '' && (string) brb_opt('spam_captcha_secret') === '', 'CAPTCHA is off by default and ships with no keys');
     brb_t(brb_spam_captcha_provider() === '', 'CAPTCHA provider stays off when keys are empty');
 

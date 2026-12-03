@@ -100,6 +100,118 @@ function brb_pubcal_fingerprint() {
     ];
 }
 
+
+function brb_pubcal_set_mode($mode) {
+    $o = brb_opt();
+    $o['pricing_mode'] = $mode;
+    update_option('brb_settings', $o);
+}
+
+function brb_pubcal_avail_canon($data) {
+    if (!is_array($data)) {
+        return '';
+    }
+    unset($data['cutoff']);
+    return wp_json_encode($data);
+}
+
+/**
+ * Frozen copy of brb_rest_availability from main 0c947ea1c7f6c65c0411fc090525f7abbca421b7
+ * (#105). Used only to prove the helper-backed API stays byte-identical.
+ */
+function brb_pubcal_availability_0c947ea($req) {
+    global $wpdb;
+    $m = (is_string($req['month'] ?? null) && preg_match('/^\d{4}-\d{2}$/', $req['month'])) ? $req['month'] : wp_date('Y-m', null, brb_tz());
+    $tz = brb_tz();
+    $first = new DateTimeImmutable($m . '-01 00:00:00', $tz);
+    $next = $first->modify('+1 month');
+    list($block, $args) = brb_blocking_sql();
+    $sql = 'SELECT start_dt,end_dt FROM ' . brb_table() . " WHERE start_dt < %s AND end_dt > %s AND $block";
+    $params = array_merge([$next->format('Y-m-d H:i:s'), $first->format('Y-m-d H:i:s')], $args);
+    $rows = $wpdb->get_results($wpdb->prepare($sql, $params));
+    $walk_mode = brb_walkthrough_mode();
+    $tentative_rows = [];
+    if ($walk_mode) {
+        $range = [$next->format('Y-m-d H:i:s'), $first->format('Y-m-d H:i:s')];
+        $tentative_rows = (array) $wpdb->get_results($wpdb->prepare('SELECT start_dt,end_dt FROM ' . brb_table() . " WHERE start_dt < %s AND end_dt > %s AND status IN ('review','pending')", $range[0], $range[1]));
+        $firm = "'" . implode("','", array_diff(brb_blocking_statuses(), ['review', 'pending'])) . "'";
+        $rows = $wpdb->get_results($wpdb->prepare('SELECT start_dt,end_dt FROM ' . brb_table() . " WHERE start_dt < %s AND end_dt > %s AND status IN ($firm)", $range[0], $range[1]));
+    }
+    $hold_rows = $wpdb->get_results($wpdb->prepare(
+        'SELECT start_dt, end_dt, hold_type FROM ' . brb_hold_table() . ' WHERE start_dt < %s AND end_dt > %s' . brb_hold_live_sql(),
+        $next->format('Y-m-d H:i:s'),
+        $first->format('Y-m-d H:i:s')
+    ));
+    $o = brb_opt();
+    $bo = brb_blackouts();
+    $today = brb_now()->setTime(0, 0);
+    $days = [];
+    for ($d = $first; $d < $next; $d = $d->modify('+1 day')) {
+        $k = $d->format('Y-m-d');
+        $busy = [];
+        $open = $d->setTime((int) $o['open_hour'], 0);
+        $close = $d->setTime((int) $o['close_hour'], 0);
+        $full = false;
+        $blocked_hold = false;
+        $booked_span = false;
+        $mark = function ($r) use ($d, $tz, $open, $close, &$busy, &$full, &$booked_span, &$blocked_hold) {
+            $s = new DateTimeImmutable($r->start_dt, $tz);
+            $e = new DateTimeImmutable($r->end_dt, $tz);
+            $dayEnd = $d->modify('+1 day');
+            if (!($s < $dayEnd && $e > $d)) return;
+            if (($r->hold_type ?? '') === 'blocked') {
+                $blocked_hold = true;
+                return;
+            }
+            $booked_span = true;
+            if ($s <= $open && $e >= $close) $full = true;
+            $busy[] = [
+                max(0, (int) floor(($s->getTimestamp() - $d->getTimestamp()) / 3600)),
+                min(24, (int) ceil(($e->getTimestamp() - $d->getTimestamp()) / 3600)),
+            ];
+        };
+        foreach ($rows as $r) $mark($r);
+        foreach ((array) $hold_rows as $r) $mark($r);
+        $tentative = false;
+        foreach ($tentative_rows as $r) {
+            $ts = new DateTimeImmutable($r->start_dt, $tz);
+            $te = new DateTimeImmutable($r->end_dt, $tz);
+            if ($ts < $d->modify('+1 day') && $te > $d) $tentative = true;
+        }
+        $slot = brb_slot_info($d);
+        if ($d < $today) $st = 'past';
+        elseif (in_array($k, $bo, true) || $blocked_hold) $st = 'blocked';
+        elseif ($full || $booked_span) $st = 'booked';
+        elseif ($tentative) $st = 'tentative';
+        elseif (!$slot['any']) $st = 'soon';
+        else $st = 'free';
+        $full_price = brb_rate_for_date($k, 'full');
+        $days[$k] = [
+            'status' => $st,
+            'busy' => $busy,
+            'day_ok' => (bool) $slot['day_ok'],
+            'first_hour' => $slot['first_hour'],
+        ];
+        if (!$walk_mode) {
+            $days[$k]['price'] = $full_price === null ? '' : brb_whole_money($full_price);
+        }
+    }
+    $response = new WP_REST_Response([
+        'month' => $m,
+        'cutoff' => brb_notice_cutoff()->format('c'),
+        'notice_hours' => brb_notice_hours(),
+        'open' => (int) $o['open_hour'],
+        'close' => (int) $o['close_hour'],
+        'min_hours' => (int) $o['min_hours'],
+        'mode' => $o['mode'],
+        'timezone' => 'America/Chicago',
+        'pricing' => $walk_mode ? 'walkthrough' : 'calendar',
+        'days' => $days,
+    ]);
+    $response->header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return $response;
+}
+
 global $wpdb;
 $snapshot = get_option('brb_settings');
 $created_booking_ids = [];
@@ -120,11 +232,11 @@ if ($admin) {
 
 try {
     brb_t((bool) $admin && current_user_can('manage_options'), 'an administrator is available for the public calendar view');
-    brb_t(defined('BRB_VER') && BRB_VER === '2.5.107', 'BRB_VER is 2.5.107');
+    brb_t(defined('BRB_VER') && BRB_VER !== '', 'BRB_VER is defined');
     if (get_option('brb_version') !== '2.5.107') {
         brb_maybe_upgrade();
     }
-    brb_t(get_option('brb_version') === '2.5.107', 'plugin storage version is 2.5.107');
+    brb_t(get_option('brb_version') === BRB_VER, 'plugin storage version matches BRB_VER');
     brb_install_hold_table();
 
     $today = brb_now()->setTime(0, 0);
@@ -166,6 +278,9 @@ try {
     update_option('brb_settings', $opt);
     brb_t(in_array($blackout_day, brb_blackouts(), true), 'seed blackout was saved');
 
+    brb_pubcal_set_mode('calendar');
+    brb_t(!brb_walkthrough_mode(), 'calendar mode is on for the baseline public-calendar checks');
+
     $before = brb_pubcal_fingerprint();
 
     $default = brb_pubcal_render();
@@ -180,7 +295,7 @@ try {
     brb_t(strpos($default, 'Pubcal Reserved Hold') !== false && strpos($default, 'Reserved, paid elsewhere/cash') !== false, 'a reserved hold appears as Hold with its reserved status');
     brb_t(strpos($default, '>Blocked<') !== false, 'a staff block appears as type Blocked');
     brb_t(strpos($default, $secret) === false && strpos($default, 'do not leak this note') === false, 'a blocked hold does not show its name or notes');
-    brb_t(strpos($default, 'Pubcal Review Guest') === false, 'a pending-review request is excluded');
+    brb_t(strpos($default, 'Pubcal Review Guest') === false, 'calendar mode: a pending-review request is excluded from the public calendar view');
     brb_t(strpos($default, 'Pubcal Declined Guest') === false, 'a declined booking is excluded');
     brb_t(strpos($default, 'Pubcal Cancelled Guest') === false, 'a cancelled booking is excluded');
     brb_t(strpos($default, 'Pubcal Expired Guest') === false, 'an expired booking is excluded');
@@ -316,6 +431,89 @@ try {
 
     $after = brb_pubcal_fingerprint();
     brb_t($before === $after, 'rendering the view and calling availability does not write bookings, holds, or blackouts');
+
+    // Byte-identical availability vs frozen 0c947ea implementation, calendar mode.
+    $cal_ident = true;
+    $cal_bad = [];
+    foreach ($months as $month) {
+        $req = new WP_REST_Request('GET', '/brb/v1/availability');
+        $req->set_param('month', $month);
+        $ours = brb_rest_availability($req)->get_data();
+        $base = brb_pubcal_availability_0c947ea($req)->get_data();
+        brb_t(($ours['pricing'] ?? '') === 'calendar', "calendar mode availability pricing is calendar for $month");
+        $has_price = true;
+        foreach ((array) ($ours['days'] ?? []) as $day) {
+            if (!array_key_exists('price', $day)) $has_price = false;
+        }
+        brb_t($has_price, "calendar mode days include the price field for $month");
+        if (brb_pubcal_avail_canon($ours) !== brb_pubcal_avail_canon($base)) {
+            $cal_ident = false;
+            $cal_bad[] = $month;
+        }
+    }
+    brb_t($cal_ident, 'calendar mode availability JSON is byte-identical to 0c947ea (cutoff stripped)' . ($cal_bad ? ' (diff ' . implode(', ', $cal_bad) . ')' : ''));
+
+    // Walk-through mode: review and pending requests are tentative holds.
+    $pending_day = $today->modify('+31 days')->format('Y-m-d');
+    $pending_id = brb_pubcal_insert_booking($pending_day, 'Pubcal Pending Guest', 'qa+pubcal-pending@example.com', 'pending');
+    if ($pending_id > 0) {
+        $created_booking_ids[] = $pending_id;
+    }
+    brb_t($pending_id > 0 && $pending_id !== 22, 'a pending-status seed booking was inserted');
+    $months[] = substr($pending_day, 0, 7);
+    $months = array_unique($months);
+
+    brb_pubcal_set_mode('walkthrough');
+    brb_t(brb_walkthrough_mode(), 'walk-through mode is on');
+
+    $walk_html = brb_pubcal_render();
+    brb_t(strpos($walk_html, 'Pubcal Review Guest') !== false && strpos($walk_html, 'Tentative hold') !== false, 'walk mode: a review request appears as Tentative hold');
+    brb_t(strpos($walk_html, 'Pubcal Pending Guest') !== false, 'walk mode: a pending request appears in the public calendar view');
+    brb_t(strpos($walk_html, 'Pubcal Declined Guest') === false && strpos($walk_html, 'Pubcal Cancelled Guest') === false && strpos($walk_html, 'Pubcal Expired Guest') === false, 'walk mode: declined, cancelled, and expired bookings stay excluded');
+    brb_t(strpos($walk_html, 'Pubcal Booked Guest') !== false && strpos($walk_html, 'Pubcal Tentative Hold') !== false, 'walk mode: booked events and calendar holds still appear');
+    brb_t(strpos($walk_html, $secret) === false, 'walk mode still hides blocked-hold names');
+
+    $walk_entries = brb_public_calendar_entries(false);
+    $walk_dates = [];
+    $has_tent = false;
+    foreach ($walk_entries as $item) {
+        if (($item['type'] ?? '') === 'tentative') $has_tent = true;
+        foreach (brb_public_calendar_cover_dates($item['start_dt'], $item['end_dt']) as $ymd) {
+            if ($ymd >= $today->format('Y-m-d')) $walk_dates[$ymd] = $item['type'];
+        }
+    }
+    brb_t($has_tent, 'walk mode entries include type tentative');
+    brb_t(($walk_dates[$review_day] ?? '') === 'tentative', 'walk mode: the review day is a tentative view entry');
+    brb_t(($walk_dates[$pending_day] ?? '') === 'tentative', 'walk mode: the pending day is a tentative view entry');
+    brb_t(!isset($walk_dates[$declined_day]) && !isset($walk_dates[$cancelled_day]) && !isset($walk_dates[$expired_day]) && !isset($walk_dates[$migrated_day]), 'walk mode: declined, cancelled, expired, and migrated days stay out of the view');
+
+    $walk_ident = true;
+    $walk_bad = [];
+    foreach ($months as $month) {
+        $req = new WP_REST_Request('GET', '/brb/v1/availability');
+        $req->set_param('month', $month);
+        $ours = brb_rest_availability($req)->get_data();
+        $base = brb_pubcal_availability_0c947ea($req)->get_data();
+        brb_t(($ours['pricing'] ?? '') === 'walkthrough', "walk mode availability pricing is walkthrough for $month");
+        $no_price = true;
+        foreach ((array) ($ours['days'] ?? []) as $day) {
+            if (array_key_exists('price', $day)) $no_price = false;
+        }
+        brb_t($no_price, "walk mode days omit the price field for $month");
+        if (brb_pubcal_avail_canon($ours) !== brb_pubcal_avail_canon($base)) {
+            $walk_ident = false;
+            $walk_bad[] = $month;
+        }
+        $st_rev = $ours['days'][$review_day]['status'] ?? '';
+        $st_pen = $ours['days'][$pending_day]['status'] ?? '';
+        if (substr($review_day, 0, 7) === $month) {
+            brb_t($st_rev === 'tentative', "walk mode: review day $review_day is tentative on the availability calendar");
+        }
+        if (substr($pending_day, 0, 7) === $month) {
+            brb_t($st_pen === 'tentative', "walk mode: pending day $pending_day is tentative on the availability calendar");
+        }
+    }
+    brb_t($walk_ident, 'walk mode availability JSON is byte-identical to 0c947ea (cutoff stripped, pricing=walkthrough, no price field)' . ($walk_bad ? ' (diff ' . implode(', ', $walk_bad) . ')' : ''));
 } finally {
     if ($created_hold_ids) {
         $in = implode(',', array_map('intval', $created_hold_ids));
