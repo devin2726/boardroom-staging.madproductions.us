@@ -3,11 +3,9 @@
  * Shared public-calendar occupancy for /wp-json/brb/v1/availability
  * and the Bookings "Shown on public calendar" admin view (2.5.107).
  *
- * Occupancy matches the availability API on this branch: blocking bookings,
- * live (unmigrated) calendar holds, and blackouts. A request in review does
- * not reserve the date. After the walk-through flow (#105) lands, tentative
- * open requests should be added here so this helper and the public calendar
- * stay in lockstep.
+ * Occupancy matches /wp-json/brb/v1/availability: blocking bookings, live
+ * (unmigrated) calendar holds, and blackouts. In walk-through mode, open
+ * requests (review / pending) are tentative holds and show as "tentative".
  */
 if (!defined('ABSPATH')) {
     exit;
@@ -17,18 +15,35 @@ if (!defined('ABSPATH')) {
  * Bookings, live holds, and blackouts that occupy the public calendar in
  * the half-open range [$start, $end).
  *
- * @return array{bookings: array, holds: array, blackouts: string[]}
+ * @return array{bookings: array, holds: array, tentative: array, blackouts: string[], walk_mode: bool}
  */
 function brb_public_calendar_occupancy(DateTimeImmutable $start, DateTimeImmutable $end) {
     global $wpdb;
     $start_sql = $start->format('Y-m-d H:i:s');
     $end_sql = $end->format('Y-m-d H:i:s');
+    // Same queries and order as brb_rest_availability on 0c947ea (#105): no ORDER BY,
+    // so busy-hour arrays stay identical (bookings then holds, insertion order).
     list($block, $args) = brb_blocking_sql();
-    $sql = 'SELECT * FROM ' . brb_table() . " WHERE start_dt < %s AND end_dt > %s AND $block ORDER BY start_dt ASC, id ASC";
+    $sql = 'SELECT * FROM ' . brb_table() . " WHERE start_dt < %s AND end_dt > %s AND $block";
     $params = array_merge([$end_sql, $start_sql], $args);
     $bookings = $wpdb->get_results($wpdb->prepare($sql, $params));
+    $walk_mode = function_exists('brb_walkthrough_mode') && brb_walkthrough_mode();
+    $tentative = [];
+    if ($walk_mode) {
+        $tentative = (array) $wpdb->get_results($wpdb->prepare(
+            'SELECT * FROM ' . brb_table() . " WHERE start_dt < %s AND end_dt > %s AND status IN ('review','pending')",
+            $end_sql,
+            $start_sql
+        ));
+        $firm = "'" . implode("','", array_diff(brb_blocking_statuses(), ['review', 'pending'])) . "'";
+        $bookings = $wpdb->get_results($wpdb->prepare(
+            'SELECT * FROM ' . brb_table() . " WHERE start_dt < %s AND end_dt > %s AND status IN ($firm)",
+            $end_sql,
+            $start_sql
+        ));
+    }
     $holds = $wpdb->get_results($wpdb->prepare(
-        'SELECT * FROM ' . brb_hold_table() . ' WHERE start_dt < %s AND end_dt > %s' . brb_hold_live_sql() . ' ORDER BY start_dt ASC, id ASC',
+        'SELECT * FROM ' . brb_hold_table() . ' WHERE start_dt < %s AND end_dt > %s' . brb_hold_live_sql(),
         $end_sql,
         $start_sql
     ));
@@ -44,7 +59,9 @@ function brb_public_calendar_occupancy(DateTimeImmutable $start, DateTimeImmutab
     return [
         'bookings' => (array) $bookings,
         'holds' => (array) $holds,
+        'tentative' => (array) $tentative,
         'blackouts' => $blackouts,
+        'walk_mode' => $walk_mode,
     ];
 }
 
@@ -93,6 +110,14 @@ function brb_public_calendar_day_state(DateTimeImmutable $day, array $occupancy,
     foreach ((array) ($occupancy['holds'] ?? []) as $r) {
         $mark($r);
     }
+    $tentative = false;
+    foreach ((array) ($occupancy['tentative'] ?? []) as $r) {
+        $ts = new DateTimeImmutable($r->start_dt, $tz);
+        $te = new DateTimeImmutable($r->end_dt, $tz);
+        if ($ts < $day_end && $te > $day) {
+            $tentative = true;
+        }
+    }
     $slot = brb_slot_info($day);
     if ($day < $today) {
         $st = 'past';
@@ -100,6 +125,8 @@ function brb_public_calendar_day_state(DateTimeImmutable $day, array $occupancy,
         $st = 'blocked';
     } elseif ($full || $booked_span) {
         $st = 'booked';
+    } elseif ($tentative) {
+        $st = 'tentative';
     } elseif (!$slot['any']) {
         $st = 'soon';
     } else {
@@ -118,6 +145,7 @@ function brb_public_calendar_type_label($type) {
     $map = [
         'booked' => 'Booked',
         'hold' => 'Hold',
+        'tentative' => 'Tentative hold',
         'blocked' => 'Blocked',
     ];
     return $map[$type] ?? 'Blocked';
@@ -159,6 +187,14 @@ function brb_public_calendar_booking_item($b) {
         'when' => brb_when($b),
         'sort' => 'booking-' . (int) $b->id,
     ];
+}
+
+function brb_public_calendar_tentative_item($b) {
+    $item = brb_public_calendar_booking_item($b);
+    $item['type'] = 'tentative';
+    $item['status_label'] = 'Tentative hold';
+    $item['sort'] = 'tentative-' . (int) $b->id;
+    return $item;
 }
 
 function brb_public_calendar_hold_item($h) {
@@ -217,6 +253,9 @@ function brb_public_calendar_entries($include_past = false) {
     $items = [];
     foreach ($occ['bookings'] as $b) {
         $items[] = brb_public_calendar_booking_item($b);
+    }
+    foreach ($occ['tentative'] as $b) {
+        $items[] = brb_public_calendar_tentative_item($b);
     }
     foreach ($occ['holds'] as $h) {
         $items[] = brb_public_calendar_hold_item($h);
