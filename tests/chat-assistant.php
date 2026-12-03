@@ -6,6 +6,8 @@ if (!defined('ABSPATH')) {
     fwrite(STDERR, "Load this with wp eval-file\n");
     exit(1);
 }
+// 2.5.91: this suite covers the old pricing flow (Settings > Booking flow = old flow). The walk-through flow is in no-pricing-walkthrough.php.
+add_filter('brb_pricing_mode', function () { return 'calendar'; }, 5);
 
 $GLOBALS['brb_fail'] = 0;
 $GLOBALS['brb_ok'] = 0;
@@ -36,7 +38,7 @@ function brb_chat_reply($text, $history = []) {
 }
 
 try {
-    brb_t(get_option('brb_version') === '2.5.103', 'plugin storage version is 2.5.103');
+    brb_t(get_option('brb_version') === '2.5.106', 'plugin storage version is 2.5.106');
     putenv('BRB_ENV=production');
     $_ENV['BRB_ENV'] = 'production';
     $_SERVER['BRB_ENV'] = 'production';
@@ -232,7 +234,7 @@ try {
     update_option('brb_settings', $saved);
 
     $pay = brb_chat_reply('How do I pay the deposit?');
-    brb_t(strpos($pay, 'The deposit is 50% of the agreed total, due within 1 day of signing. Want more details?') === 0 && strpos($pay, '60 or more days') === false && strpos($pay, '2212') === false && strpos($pay, 'not a binding commitment') === false && stripos($pay, 'Stripe') === false, 'the deposit answer is short and skips the check address');
+    brb_t(strpos($pay, 'The deposit is 50% of the agreed total, due on the Stripe invoice we send you. Want more details?') === 0 && strpos($pay, '60 or more days') === false && strpos($pay, '2212') === false && strpos($pay, 'not a binding commitment') === false && stripos($pay, 'within 1 day') === false, 'the deposit answer is short, due on the Stripe invoice, and skips the check address');
     $pay_more = brb_chat_reply('yes', [['role' => 'user', 'text' => 'How do I pay the deposit?']]);
     brb_t(strpos($pay_more, '60 or more days before the event') !== false && strpos($pay_more, 'less than 60 days before the event') !== false && strpos($pay_more, '2212') === false && strpos($pay_more, 'not a binding commitment') === false, 'the deposit follow-up includes the cancellation window');
     $checks = brb_chat_reply('Where do I mail a check?');
@@ -253,7 +255,7 @@ try {
     $tour = brb_chat_reply('Can I tour the space?');
     brb_t(strpos($tour, home_url('/contact/')) !== false && strpos($tour, 'boardroomqc@gmail.com') !== false && strpos($tour, 'does not hold') !== false, 'a tour question points at the contact form');
     $contact = brb_chat_reply('How do I contact you?');
-    brb_t(strpos($contact, 'boardroomqc@gmail.com') !== false && strpos($contact, 'no phone number') !== false && strpos($contact, '2220 37th Street, Moline, IL 61265') !== false && strpos($contact, '2212 37th Street') === false && strpos($contact, '309') === false, 'contact help gives the email, the venue, and no phone number');
+    brb_t(strpos($contact, 'boardroomqc@gmail.com') !== false && strpos($contact, "I don't give out a phone number in this chat") !== false && strpos($contact, 'Hold a Date') !== false && strpos($contact, '2220 37th Street, Moline, IL 61265') !== false && strpos($contact, '2212 37th Street') === false && strpos($contact, '309') === false && strpos($contact, 'no phone number on this site') === false, 'contact help gives the email and venue, and does not give a phone number in chat');
     $cancel = brb_chat_reply('What is the cancellation policy?');
     brb_t(strpos($cancel, 'non-refundable') !== false && strpos($cancel, 'not legal advice') !== false && strpos($cancel, home_url('/terms/')) !== false && stripos($cancel, 'owner') === false, 'cancellation follows the terms without giving legal advice');
 

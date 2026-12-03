@@ -7,6 +7,8 @@ if (!defined('ABSPATH')) {
     fwrite(STDERR, "Load this with wp eval-file\n");
     exit(1);
 }
+// 2.5.91: this suite covers the old pricing flow (Settings > Booking flow = old flow). The walk-through flow is in no-pricing-walkthrough.php.
+add_filter('brb_pricing_mode', function () { return 'calendar'; }, 5);
 
 function brb_chat_corpus_items() {
     $paths = [];
@@ -122,8 +124,8 @@ function brb_chat_topic_spec($topic) {
         'agreement' => ['facts' => ['rental agreement', '/terms/'], 'money' => 'none'],
         'onsite' => ['facts' => ['No one is on site', 'connected offices', 'contract is signed'], 'money' => 'none'],
         'damage' => ['facts' => ['responsible for the cost of any damage', 'cleaning fee', 'Terms'], 'money' => 'none', 'forbid' => ['$250']],
-        'contact' => ['facts' => ['boardroomqc@gmail.com', 'no phone number', '2220 37th Street, Moline, IL 61265'], 'lead' => true, 'money' => 'none', 'phone' => 'never', 'forbid' => ['2212']],
-        'phone' => ['facts' => ['boardroomqc@gmail.com', 'no phone number', '2220 37th Street, Moline, IL 61265'], 'lead' => true, 'money' => 'none', 'phone' => 'never', 'forbid' => ['2212', '309']],
+        'contact' => ['facts' => ['boardroomqc@gmail.com', "I don't give out a phone number in this chat", '2220 37th Street, Moline, IL 61265'], 'lead' => true, 'money' => 'none', 'phone' => 'never', 'forbid' => ['2212']],
+        'phone' => ['facts' => ['boardroomqc@gmail.com', "I don't give out a phone number in this chat", '2220 37th Street, Moline, IL 61265'], 'lead' => true, 'money' => 'none', 'phone' => 'never', 'forbid' => ['2212', '309']],
         'person' => ['facts' => ['Contact form', 'boardroomqc@gmail.com', 'contract is signed'], 'money' => 'none', 'phone' => 'never'],
         'refuse' => ['facts' => ['I can only help with The Boardroom', 'Contact form'], 'lead' => true, 'money' => 'none', 'phone' => 'never', 'forbid' => ['owner']],
         'legal' => ['facts' => ['legal advice', 'Contact form'], 'lead' => true, 'money' => 'none', 'phone' => 'never', 'forbid' => ['owner']],
