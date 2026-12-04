@@ -233,7 +233,7 @@ if ($admin) {
 try {
     brb_t((bool) $admin && current_user_can('manage_options'), 'an administrator is available for the public calendar view');
     brb_t(defined('BRB_VER') && BRB_VER !== '', 'BRB_VER is defined');
-    if (get_option('brb_version') !== '2.5.107') {
+    if (get_option('brb_version') !== '2.5.109') {
         brb_maybe_upgrade();
     }
     brb_t(get_option('brb_version') === BRB_VER, 'plugin storage version matches BRB_VER');

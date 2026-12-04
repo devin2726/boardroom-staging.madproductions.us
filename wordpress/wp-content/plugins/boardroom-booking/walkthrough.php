@@ -4,7 +4,8 @@
  *
  * Bookings > Settings > "Booking flow shown to guests":
  *   walkthrough = Hold a Date request, tentative hold, in-person walk-through, price quoted in person.
- *                 No rental price is shown publicly (Max, Nov 30, 2026: request only, invoice through Stripe).
+ *                 No per-day price on the calendar or the availability feed (Max, Nov 30, 2026: request only, invoice through Stripe).
+ *                 "Prices start at $850" only in the FAQ pricing answer and Walter (Max, Dec 4, 2026, 12:12 PM CT).
  *   calendar    = the old flow (prices on the calendar, deposit facts, priced request email).
  *                 Pick it to reinstall the pricing flow exactly as it was in 2.5.90.
  *
@@ -44,6 +45,19 @@ function brb_public_price_from() {
 /** "Starting at $850+" */
 function brb_public_price_range() {
     return 'Starting at ' . brb_public_price_from();
+}
+/*
+ * 2.5.109: Max, Dec 4, 2026, 12:12 PM CT (relayed verbatim by the Czar):
+ * "I just want it to say Prices start at $850 in any of our FAQs, or Walter."
+ * Only the FAQ pricing answer and Walter's price answers carry it. No other public page, meta, llms.txt
+ * or calendar date shows a price, and no $1,400 or rate range appears anywhere. Legal pages unchanged.
+ */
+function brb_walk_price_start_line() {
+    return 'Prices start at $850.';
+}
+/** Walter's one answer to any price, rate, fee, discount or date-price question in the walk-through flow. No phone number. */
+function brb_chat_walk_price_answer() {
+    return brb_walk_price_start_line() . ' Send a Hold a Date request on the Book page (' . brb_book_url() . '), and we\'ll call you to talk it through.';
 }
 function brb_walk_price_line() {
     return 'We quote your exact price at the walk-through for first-time renters, or when we reach out if you\'ve rented with us before.';
@@ -228,7 +242,7 @@ function brb_walk_faq_swap($html) {
     $html = brb_walk_replace_details('/<details><summary>How do I book\?<\/summary>.*?<\/details>/s', $how, $html);
     $steps = '<details><summary>How booking works</summary><p>' . esc_html(implode(' ', brb_walk_steps())) . '</p></details>';
     $html = brb_walk_replace_details('/<details><summary>How booking works<\/summary>.*?<\/details>/s', $steps, $html);
-    $price = '<details><summary>How is pricing set?</summary><p>' . esc_html(brb_walk_price_line()) . '</p></details>';
+    $price = '<details><summary>How is pricing set?</summary><p>' . esc_html(brb_walk_price_start_line()) . '</p></details>';
     $pay = '<details><summary>How do I pay?</summary><p>Once you approve your quote, we send an invoice. First-time renters approve it after the walk-through. If you\'ve rented with us before, we\'ll be in touch about the quote when we confirm your hold. Pay by check or in person, or online by card (a card processing fee applies). Mail or drop off checks payable to Boardroom QC LLC at the office, ' . BRB_CHECK_ADDRESS . '. We don\'t keep set hours. We meet on demand and set a time together, by appointment. Payment terms are in the <a href="/terms/">Rental Terms</a>. Sales tax is included in the price.</p></details>';
     $html = brb_walk_replace_details('/<details><summary>How do I pay\?<\/summary>.*?<\/details>/s', $price . $pay, $html);
     $walk = '<details><summary>What is the walk-through?</summary><p>A short, in-person visit at The Boardroom before your booking is confirmed. We show you the space, go over your plans and the house rules, and quote your price. Walk-throughs are on weekdays, morning (8 AM–12 PM) or afternoon (12–4 PM). You pick your preference on the request form, and we reach out to confirm a time. ' . esc_html(brb_walk_first_time_line()) . '</p></details>';
