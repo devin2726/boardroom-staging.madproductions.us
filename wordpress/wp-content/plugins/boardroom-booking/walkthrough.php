@@ -5,7 +5,7 @@
  * Bookings > Settings > "Booking flow shown to guests":
  *   walkthrough = Hold a Date request, tentative hold, in-person walk-through, price quoted in person.
  *                 No per-day price on the calendar or the availability feed (Max, Nov 30, 2026: request only, invoice through Stripe).
- *                 The $850 / $1,400 price RANGE wording is allowed in copy and Walter again (Max, Dec 4, 2026, 11:49 AM CT).
+ *                 "Prices start at $850" only in the FAQ pricing answer and Walter (Max, Dec 4, 2026, 12:12 PM CT).
  *   calendar    = the old flow (prices on the calendar, deposit facts, priced request email).
  *                 Pick it to reinstall the pricing flow exactly as it was in 2.5.90.
  *
@@ -47,17 +47,20 @@ function brb_public_price_range() {
     return 'Starting at ' . brb_public_price_from();
 }
 /*
- * 2.5.108: price RANGE wording is allowed again in site copy, Walter and llms.txt (Max, Dec 4, 2026, 11:49 AM CT:
- * "we can keep the verbiage about price range on the website, and marketing, just not on the dates themselves").
- * Pre-#105 wording: "Full days are $850 Sunday through Thursday and $1,400 Friday and Saturday ... 3% processing fee."
- * Per-day prices stay OFF the calendar dates and the /wp-json/brb/v1/availability feed (no "price" field).
- * Legal pages (/terms/, Rental Agreement) are not changed here; they need Devin's/Chris's sign-off or Max's OK.
+ * 2.5.109: Max, Dec 4, 2026, 12:12 PM CT (relayed verbatim by the Czar):
+ * "I just want it to say Prices start at $850 in any of our FAQs, or Walter."
+ * Only the FAQ pricing answer and Walter's price answers carry it. No other public page, meta, llms.txt
+ * or calendar date shows a price, and no $1,400 or rate range appears anywhere. Legal pages unchanged.
  */
-function brb_walk_rate_range_sentence() {
-    return 'Full days are $850 Sunday through Thursday and $1,400 Friday and Saturday, plus a ' . brb_fee_percent_label() . ' card processing fee.';
+function brb_walk_price_start_line() {
+    return 'Prices start at $850.';
+}
+/** Walter's one answer to any price, rate, fee, discount or date-price question in the walk-through flow. No phone number. */
+function brb_chat_walk_price_answer() {
+    return brb_walk_price_start_line() . ' Send a Hold a Date request on the Book page (' . brb_book_url() . '), and we\'ll call you to talk it through.';
 }
 function brb_walk_price_line() {
-    return brb_walk_rate_range_sentence() . ' We quote your exact price at the walk-through for first-time renters, or when we reach out if you\'ve rented with us before.';
+    return 'We quote your exact price at the walk-through for first-time renters, or when we reach out if you\'ve rented with us before.';
 }
 /*
  * First-time vs returning renters (Max, Nov 25, 2026, 7:07 AM CT, relayed by the Czar):
@@ -239,13 +242,14 @@ function brb_walk_faq_swap($html) {
     $html = brb_walk_replace_details('/<details><summary>How do I book\?<\/summary>.*?<\/details>/s', $how, $html);
     $steps = '<details><summary>How booking works</summary><p>' . esc_html(implode(' ', brb_walk_steps())) . '</p></details>';
     $html = brb_walk_replace_details('/<details><summary>How booking works<\/summary>.*?<\/details>/s', $steps, $html);
-    $price = '<details><summary>How is pricing set?</summary><p>' . esc_html(brb_walk_price_line()) . '</p></details>';
-    $pay = '<details><summary>How do I pay?</summary><p>Once you approve your quote, we send an invoice. First-time renters approve it after the walk-through. If you\'ve rented with us before, we\'ll be in touch about the quote when we confirm your hold. Pay by check or in person, or online by card with a ' . brb_fee_percent_label() . ' processing fee. Mail or drop off checks payable to Boardroom QC LLC at the office, ' . BRB_CHECK_ADDRESS . '. We don\'t keep set hours. We meet on demand and set a time together, by appointment. Payment terms are in the <a href="/terms/">Rental Terms</a>. Sales tax is included in the price.</p></details>';
+    $price = '<details><summary>How is pricing set?</summary><p>' . esc_html(brb_walk_price_start_line()) . '</p></details>';
+    $pay = '<details><summary>How do I pay?</summary><p>Once you approve your quote, we send an invoice. First-time renters approve it after the walk-through. If you\'ve rented with us before, we\'ll be in touch about the quote when we confirm your hold. Pay by check or in person, or online by card (a card processing fee applies). Mail or drop off checks payable to Boardroom QC LLC at the office, ' . BRB_CHECK_ADDRESS . '. We don\'t keep set hours. We meet on demand and set a time together, by appointment. Payment terms are in the <a href="/terms/">Rental Terms</a>. Sales tax is included in the price.</p></details>';
     $html = brb_walk_replace_details('/<details><summary>How do I pay\?<\/summary>.*?<\/details>/s', $price . $pay, $html);
     $walk = '<details><summary>What is the walk-through?</summary><p>A short, in-person visit at The Boardroom before your booking is confirmed. We show you the space, go over your plans and the house rules, and quote your price. Walk-throughs are on weekdays, morning (8 AM–12 PM) or afternoon (12–4 PM). You pick your preference on the request form, and we reach out to confirm a time. ' . esc_html(brb_walk_first_time_line()) . '</p></details>';
     $html = str_replace('<details><summary>What dates are open?</summary>', $walk . '<details><summary>What dates are open?</summary>', $html);
+    $html = str_replace('(including the 3% card processing fee)', '(including the card processing fee)', $html);
     // QA MINOR (Nov 24): neutral cancellation answer, no "deposit" wording. Same 60-day rule as the Rental Terms.
-    $cancel = '<details><summary>What is the cancellation policy?</summary><p>Cancel in writing. If we receive your written cancellation 60 or more days before the event, what you have paid is refundable, less any non-refundable processing charges (including the ' . brb_fee_percent_label() . ' card processing fee) and costs already incurred. Cancellations received less than 60 days before the event are not refundable. We go over this when we quote your price. See the <a href="/terms/">Rental Terms</a>. If a summary and the signed agreement differ, the signed agreement controls.</p></details>';
+    $cancel = '<details><summary>What is the cancellation policy?</summary><p>Cancel in writing. If we receive your written cancellation 60 or more days before the event, what you have paid is refundable, less any non-refundable processing charges (including the card processing fee) and costs already incurred. Cancellations received less than 60 days before the event are not refundable. We go over this when we quote your price. See the <a href="/terms/">Rental Terms</a>. If a summary and the signed agreement differ, the signed agreement controls.</p></details>';
     $html = brb_walk_replace_details('/<details><summary>What is the cancellation policy\?<\/summary>.*?<\/details>/s', $cancel, $html);
     return $html;
 }

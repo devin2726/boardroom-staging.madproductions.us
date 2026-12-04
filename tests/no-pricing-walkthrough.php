@@ -19,11 +19,17 @@ if (!function_exists('brb_t')) {
 global $wpdb;
 $snapshot = get_option('brb_settings');
 $created = [];
-// 2.5.108 (Max, Dec 4, 2026, 11:49 AM CT): the $850 / $1,400 price RANGE sentence is allowed in site copy and Walter again.
-// Per-day prices are still forbidden on the calendar dates and the availability feed. $nr() strips only the approved range sentence
-// so every "no rental amount / Starting at / per-day price" check below still catches anything else.
-$RANGE = 'Full days are $850 Sunday through Thursday and $1,400 Friday and Saturday, plus a 3% card processing fee.';
-$nr = function ($t) use ($RANGE) { return str_replace($RANGE, '', (string) $t); };
+// 2.5.109 (Max, Dec 4, 2026, 12:12 PM CT): "I just want it to say Prices start at $850 in any of our FAQs, or Walter."
+// $START is allowed ONLY in the FAQ pricing answer and in Walter. It is forbidden on every other public surface.
+// $1,400, the 3% card fee figure in price answers, and any $850 / $1,400 range sentence are forbidden everywhere.
+$START = 'Prices start at $850.';
+$ns = function ($t) use ($START) { return str_replace($START, '', (string) $t); };
+$no_range = function ($t) { return strpos((string) $t, '$1,400') === false && strpos((string) $t, '1,400') === false && stripos((string) $t, 'Full days are') === false && stripos((string) $t, 'Sunday through Thursday') === false; };
+$walter_ok = function ($a) use ($START, $ns, $no_range) {
+    return strpos($a, $START) === 0 && stripos($a, 'Hold a Date request') !== false && strpos($a, 'we\'ll call you to talk it through') !== false
+        && strpos($ns($a), '$') === false && strpos($a, '3%') === false && $no_range($a)
+        && !preg_match('/\(?\d{3}\)?[-. ]\d{3}[-. ]\d{4}|tel:/', $a);
+};
 $GLOBALS['brb_np_mails'] = [];
 add_filter('pre_wp_mail', function ($short, $atts) { $GLOBALS['brb_np_mails'][] = $atts; return true; }, 5, 2);
 $set_mode = function ($mode) {
@@ -61,7 +67,8 @@ try {
     $set_mode('walkthrough');
     brb_t(brb_walkthrough_mode(), 'walkthrough mode is on');
     brb_t(brb_walk_guest_hello_line() === 'Thank you for contacting The Boardroom.' && brb_guest_hello_line() === 'Thank you for contacting The Boardroom!', 'walk-mode confirmation hello uses a period; the shared hello line is unchanged');
-    brb_t(brb_walk_rate_range_sentence() === $RANGE && brb_walk_price_line() === $RANGE . ' We quote your exact price at the walk-through for first-time renters, or when we reach out if you\'ve rented with us before.' && strpos($nr(brb_walk_price_line()), '$') === false && strpos(brb_walk_price_line(), 'Starting at') === false, 'walk price line is the $850 / $1,400 range sentence (plus 3% card fee) then first-time / returning, with no other amount');
+    brb_t(brb_walk_price_line() === 'We quote your exact price at the walk-through for first-time renters, or when we reach out if you\'ve rented with us before.' && strpos(brb_walk_price_line(), '$') === false && strpos(brb_walk_price_line(), 'Starting at') === false, 'walk price sentence is first-time / returning, with no rental price');
+    brb_t(brb_walk_price_start_line() === $START && function_exists('brb_chat_walk_price_answer') && $walter_ok(brb_chat_walk_price_answer()), 'Walter price answer: Prices start at $850, then Hold a Date request and we will call, no phone, no $1,400 or 3%');
     brb_t(brb_walk_returning_followup_line() === 'We\'ll reach out to confirm your hold and the quote.' && strpos(brb_walk_returning_followup_line(), '$') === false, 'returning follow-up confirms the hold and the quote, with no rental price');
     brb_t(array_keys(brb_walk_days()) === ['mon', 'tue', 'wed', 'thu', 'fri'], 'walk-through days are Monday to Friday only');
     brb_t(brb_walk_windows() === ['morning' => 'Morning (8 AM–12 PM)', 'afternoon' => 'Afternoon (12–4 PM)'], 'walk-through windows are 8–12 and 12–4');
@@ -71,7 +78,7 @@ try {
     brb_t(strpos($how, 'Hold a Date') !== false && strpos($how, 'Prices&nbsp;on') === false && strpos($how, '50%') === false, 'Book page facts say Hold a Date, no calendar prices or 50%');
     brb_t(strpos($how, 'First time renting The Boardroom') !== false && strpos($how, 'no walk-through is needed') !== false && strpos($how, '!') === false, 'Book page intro has the first-time / returning renter line, no exclamation');
 
-    brb_t(strpos($how, 'Starting at') === false && strpos($nr($how), '$850') === false && strpos($how, '1,500') === false && strpos($how, $RANGE) !== false && strpos($how, 'We quote your exact price') !== false, 'Book page shows the $850 / $1,400 range sentence and quotes the exact price in person, with no other amount');
+    brb_t(strpos($how, 'Starting at') === false && strpos($how, '$850') === false && strpos($how, '1,500') === false && strpos($how, 'We quote your exact price') !== false, 'Book page quotes the price in person, with no rental amount');
     $steps = implode(' ', brb_how_booking_works_steps());
     brb_t(strpos($steps, 'tentative hold') !== false && strpos($steps, 'walk-through') !== false && !preg_match('/3%|50%|7 days/', $steps), 'booking steps describe tentative hold + walk-through, no fee/deposit/balance');
     brb_t(strpos($steps, brb_walk_first_time_line()) !== false && strpos($steps, 'no walk-through is needed') !== false, 'booking steps include first-time walk-through and returning renters can place a hold');
@@ -80,17 +87,17 @@ try {
     $GLOBALS['brb_np_test_faq'] = true;
     $faq = brb_walk_faq_swap(brb_faq_markup());
     brb_t(strpos($faq, 'The price shows right on the calendar') === false, 'FAQ no longer says the price is on the calendar');
-    brb_t(strpos($faq, 'How is pricing set?') !== false && strpos($faq, 'We quote your exact price') !== false && strpos($faq, 'Starting at') === false && strpos($faq, $RANGE) !== false && strpos($nr($faq), '$850') === false && strpos($faq, '1,500') === false, 'FAQ How is pricing set? shows the $850 / $1,400 range sentence and no other amount');
+    brb_t(strpos($faq, '<details><summary>How is pricing set?</summary><p>' . $START . '</p></details>') !== false && strpos($faq, 'Starting at') === false && strpos($ns($faq), '$850') === false && $no_range($faq) && strpos($faq, '1,500') === false && substr_count($faq, $START) === 1, 'FAQ How is pricing set? says only "Prices start at $850." and the FAQ has no other rental amount or range');
     brb_t(strpos($faq, 'What is the walk-through?') !== false, 'FAQ explains the walk-through');
     brb_t(strpos($faq, 'First time renting The Boardroom') !== false && strpos($faq, 'no walk-through is needed') !== false, 'FAQ How do I book / What is the walk-through include the first-time / returning line');
 
-    brb_t(strpos($faq, 'online by card with a 3% processing fee') !== false && strpos($faq, 'The deposit (50% of the agreed total)') === false && strpos($faq, 'including the 3% card processing fee') !== false, 'FAQ How do I pay / cancellation mention the 3% card fee again, still no 50% deposit figure');
+    brb_t(strpos($faq, '3% processing fee') === false && strpos($faq, 'The deposit (50% of the agreed total)') === false, 'FAQ How do I pay has no 3% or 50% figure');
     preg_match_all('/\$\s?[0-9][0-9,]*/', wp_strip_all_tags($faq), $m);
     $amounts = array_values(array_unique($m[0]));
     sort($amounts);
-    brb_t(array_values(array_diff($amounts, ['$1,000,000', '$2,000,000', '$850', '$1,400'])) === [], 'FAQ dollar figures are only the $1M / $2M insurance limits and the $850 / $1,400 range');
+    brb_t(array_values(array_diff($amounts, ['$1,000,000', '$2,000,000', '$850'])) === [], 'FAQ dollar figures are only the $1M / $2M insurance limits and the $850 start price');
     $llms = function_exists('brb_llms_body') ? brb_llms_body() : '';
-    if ($llms !== '') brb_t(strpos($llms, 'see the price on the calendar') === false && strpos($llms, 'Hold a Date') !== false && strpos($llms, $RANGE) !== false, 'llms.txt says Hold a Date, carries the range sentence, not calendar price');
+    if ($llms !== '') brb_t(strpos($llms, 'see the price on the calendar') === false && strpos($llms, 'Hold a Date') !== false, 'llms.txt says Hold a Date, not calendar price');
 
     // ---- REST: no prices, tentative hold
     $ymd = $open_weekday(40);
@@ -228,13 +235,13 @@ try {
 
     // ---- QA round 2 (Les, Nov 24): chat, checklist, pay window, FAQ cancellation, guest cap
     $chat = function ($q) { $r = brb_chat_answer($q); return (string) $r['reply']; };
-    $no_old_pay = function ($t) use ($nr) { $t = $nr($t); return strpos($t, '50%') === false && strpos($t, '3%') === false && stripos($t, 'within 1 day') === false && stripos($t, 'deposit') === false; };
+    $no_old_pay = function ($t) use ($ns) { $t = $ns($t); return strpos($t, '50%') === false && strpos($t, '3%') === false && stripos($t, 'within 1 day') === false && stripos($t, 'deposit') === false; };
     foreach (['How much is the deposit?', 'How do I pay?', 'Do you take credit cards?', 'What is the cancellation policy?'] as $q) {
         $a = $chat($q);
         brb_t($no_old_pay($a), 'chat walk mode: "' . $q . '" has no 50%, 1 day, 3% or deposit (' . substr($a, 0, 90) . ')');
     }
     $a = brb_chat_walk_payment_text(false);
-    brb_t(strpos($nr($a), '$850') === false && strpos($a, 'Starting at') === false && stripos($a, 'walk-through') !== false && stripos($a, 'payment details') !== false && strpos($a, 'first-time renters') !== false, 'chat payment answer: first-time / returning walk-through and payment details, no rental price');
+    brb_t($walter_ok($a), 'chat payment / deposit / fee answer is the one Walter price answer (Prices start at $850, we will call)');
     $GLOBALS['brb_chat_detail'] = false;
     $short_ok = $no_old_pay(brb_chat_payment_text(false)) && $no_old_pay(brb_chat_cancel_text());
     $GLOBALS['brb_chat_detail'] = true;
@@ -292,6 +299,11 @@ try {
     $walk_change_intent = $ans('Can you change my booking?', false)['intent'];
 
     // ---- No public rental prices (Max, Nov 30, 2026): request only, invoice through Stripe
+    $non_faq_walter = [brb_how_booking_works_html(), implode("\n", brb_walk_steps()), brb_book_policy_html(), brb_walk_price_line(), brb_price_range_sentence()];
+    if (function_exists('brb_llms_txt_body')) $non_faq_walter[] = (string) brb_llms_txt_body();
+    if (function_exists('br_seo_pages')) foreach (br_seo_pages() as $row) $non_faq_walter[] = (string) ($row['description'] ?? '');
+    $nfw = implode("\n", $non_faq_walter);
+    brb_t(strpos($nfw, $START) === false && strpos($nfw, '$850') === false && $no_range($nfw) && strpos($nfw, 'Starting at') === false, 'Book page, booking steps, llms.txt and every meta description show no price at all (Prices start at $850 is FAQ and Walter only)');
     $walk_out = [brb_how_booking_works_html(), brb_walk_faq_swap(brb_faq_markup()), implode("\n", brb_walk_steps())];
     $GLOBALS['brb_chat_detail'] = true;
     foreach (['How much does it cost?', 'How much is the deposit?', 'How do I pay?', 'Can I book a tour?', 'What is the price for a Saturday?', 'How much is December 12?', 'Price for a wedding?'] as $q) $walk_out[] = (string) brb_chat_answer($q, [], true)['reply'];
@@ -302,63 +314,35 @@ try {
     if (function_exists('brb_llms_txt_body')) $walk_out[] = (string) brb_llms_txt_body();
     $blob = implode("\n", $walk_out);
     brb_t(!preg_match('/1,500|\b1500\b|seasonal availability|Rentals run|\$850\+\+/', $blob), 'walk mode: no $1,500, 1500, seasonal range, Rentals run, or $850++');
-    brb_t(!preg_match('/Starting at|\\$850|\\$1,200|\\$1,400|\\$1,500|\\$1200|\\$1400|\\$1500/', $nr($blob)), 'walk-mode public output has no price except the approved $850 / $1,400 range sentence, no Starting at (insurance limits may remain)');
-    brb_t(strpos($blob, $RANGE) !== false, 'walk-mode public output carries the approved price range sentence');
+    brb_t(!preg_match('/Starting at|\\$850|\\$1,200|\\$1,400|\\$1,500|\\$1200|\\$1400|\\$1500/', $ns($blob)) && $no_range($blob), 'walk-mode public output has no rental price except "Prices start at $850.", no Starting at, no $1,400 or range (insurance limits may remain)');
     brb_t(strpos($schema, 'priceRange') === false && strpos($schema, 'maxPrice') === false && strpos($schema, 'highPrice') === false, 'EventVenue schema has no priceRange in the new flow (Les: not valid on EventVenue; Max Nov 11: not decided)');
     $GLOBALS['brb_chat_detail'] = false;
     foreach (['How much is the deposit?', 'How much is the deposit and how do I pay?', 'Can I pay with a card?'] as $q) {
         foreach ([false, true] as $det) {
             $GLOBALS['brb_chat_detail'] = $det;
             $a = (string) brb_chat_answer($q, [], $det)['reply'];
-            brb_t(substr_count($a, 'We quote your exact price') === 1 && strpos($a, 'Starting at') === false && strpos($nr($a), '$850') === false, 'chat ' . ($det ? 'detail' : 'short') . ' "' . $q . '" says "We quote your exact price" once and has no rental amount');
+            brb_t($walter_ok($a) && substr_count($a, $START) === 1, 'chat ' . ($det ? 'detail' : 'short') . ' "' . $q . '" gives only the Walter price answer once');
         }
     }
     $GLOBALS['brb_chat_detail'] = false;
-    brb_t(($satp = (string) brb_chat_answer('Saturday price?')['reply']) !== '' && strpos($satp, 'Starting at') === false && strpos($nr($satp), '$850') === false && strpos($satp, 'We quote your exact price') !== false, 'chat: "Saturday price?" answers with no rental amount (no empty reply)');
-    // ---- 2.5.108: Walter price answers carry the range, never a per-day price (Max, Dec 4, 2026, 11:49 AM CT)
-    foreach ([false, true] as $det) {
-        $GLOBALS['brb_chat_detail'] = $det;
-        foreach (['How much does it cost?', 'What are your rates?', 'What is the price for a Saturday?', 'How much is December 12?', 'Price for a wedding?'] as $q) {
-            $a = (string) brb_chat_answer($q, [], $det)['reply'];
-            brb_t(strpos($a, $RANGE) !== false, 'Walter ' . ($det ? 'detail' : 'short') . ' "' . $q . '" gives the $850 / $1,400 range plus 3% card fee');
-            brb_t(strpos($nr($a), '$') === false && strpos($a, 'Starting at') === false && !preg_match('/ is \$\s?\d/', $a), 'Walter ' . ($det ? 'detail' : 'short') . ' "' . $q . '" has no per-day price or other amount');
-        }
-    }
-    $GLOBALS['brb_chat_detail'] = false;
-    $a = (string) brb_chat_answer('Can I get a discount?')['reply'];
-    brb_t(strpos($a, 'Prices are the calendar rate') === false && strpos($a, 'discount codes') !== false, 'Walter discount answer no longer points to calendar prices');
-    foreach (['Show me the open dates', 'Is anything open in March?'] as $q) {
-        $a = (string) brb_chat_answer($q)['reply'];
-        brb_t(stripos($a, "each date's price") === false && stripos($a, 'each date\u2019s price') === false, 'Walter "' . $q . '" does not say the calendar shows each date\'s price');
-    }
-    // The calendar itself: no per-day price on any date (feed field and rendered Book calendar stay price-free)
-    $feed_all = [];
-    foreach ([0, 1, 2] as $mo) {
-        $mm = brb_now()->modify('first day of +' . $mo . ' month')->format('Y-m');
-        $rq = new WP_REST_Request('GET', '/brb/v1/availability'); $rq->set_param('month', $mm);
-        $rs = rest_do_request($rq)->get_data();
-        brb_t(($rs['pricing'] ?? '') === 'walkthrough' && !array_filter($rs['days'] ?? [], function ($x) { return array_key_exists('price', $x); }), 'availability ' . $mm . ': pricing=walkthrough and no per-day price field (range copy did not touch the calendar)');
-    }
-    $book_html = (string) do_shortcode('[boardroom_booking]');
-    brb_t($book_html === '' || (strpos($book_html, 'data-price') === false && !preg_match('/class="brb-price"/', $book_html)), 'rendered Book calendar markup has no per-day price attributes');
+    brb_t(($satp = (string) brb_chat_answer('Saturday price?')['reply']) !== '' && $walter_ok($satp), 'chat: "Saturday price?" gives the Walter price answer (no empty reply, no per-day price)');
     $GLOBALS['brb_chat_detail'] = false;
     foreach (['How much does it cost?', 'Saturday price?', 'How much to book a Saturday?'] as $q) {
         foreach ([false, true] as $det) {
             $GLOBALS['brb_chat_detail'] = $det;
             $a = (string) brb_chat_answer($q, [], $det)['reply'];
             brb_t(strpos($a, 'we\'ll reach out to set up the walk-through') === false && strpos($a, 'we\'ll reach out to set up your walk-through') === false, 'chat ' . ($det ? 'detail' : 'short') . ' "' . $q . '" does not say everyone gets a walk-through reach-out');
-            brb_t(strpos($a, 'Starting at') === false && strpos($nr($a), '$850') === false && (strpos($a, 'first-time renters') !== false || strpos($a, 'first time renting The Boardroom') !== false || strpos($a, 'If this is your first time renting The Boardroom') !== false), 'chat ' . ($det ? 'detail' : 'short') . ' "' . $q . '" has first-time / returning wording and no rental amount');
+            brb_t($walter_ok($a), 'chat ' . ($det ? 'detail' : 'short') . ' "' . $q . '" gives only the Walter price answer');
         }
     }
     $GLOBALS['brb_chat_detail'] = false;
     if (function_exists('br_seo_pages')) {
         $seo = br_seo_pages();
-        brb_t(strpos($seo['home']['description'], 'we meet you for a walk-through') === false && strpos($seo['home']['description'], 'Full days are $850 Sunday through Thursday and $1,400 Friday and Saturday, plus a 3% card fee') !== false, 'home meta: carries the price range, not everyone gets a walk-through');
-        brb_t(strpos($seo['reserve-the-boardroom-quad-cities']['description'], 'set up an in-person walk-through, and quote your price there') === false && strpos($seo['reserve-the-boardroom-quad-cities']['description'], 'First-time renters') !== false && strpos($seo['reserve-the-boardroom-quad-cities']['description'], '$850 Sunday through Thursday and $1,400 Friday and Saturday') !== false, 'Book meta: carries the price range, first-time / returning, not everyone gets a walk-through');
-        brb_t(strpos($seo['holiday-party-venue-quad-cities']['description'], '$850 Sunday through Thursday and $1,400 Friday and Saturday') !== false && strpos($seo['holiday-party-venue-quad-cities']['description'], 'See open dates on our calendar') !== false, 'holiday post meta: carries the price range, no calendar price claim');
+        brb_t(strpos($seo['home']['description'], 'we meet you for a walk-through') === false && strpos($seo['home']['description'], 'First-time renters') !== false && strpos($seo['home']['description'], 'rented with us before') !== false, 'home meta: first-time / returning, not everyone gets a walk-through');
+        brb_t(strpos($seo['reserve-the-boardroom-quad-cities']['description'], 'set up an in-person walk-through, and quote your price there') === false && strpos($seo['reserve-the-boardroom-quad-cities']['description'], 'First-time renters') !== false, 'Book meta: first-time / returning, not everyone gets a walk-through');
     }
     $llms_txt = function_exists('brb_llms_body') ? brb_llms_body() : (function_exists('brb_llms_txt_body') ? brb_llms_txt_body() : '');
-    if ($llms_txt !== '') brb_t(strpos($llms_txt, 'We quote the price at the walk-through') === false && strpos($llms_txt, 'Starting at') === false && strpos($nr($llms_txt), '$850') === false && strpos($llms_txt, $RANGE) !== false && strpos($llms_txt, 'Hold a Date') !== false, 'llms.txt has the range sentence and no other rental price');
+    if ($llms_txt !== '') brb_t(strpos($llms_txt, 'We quote the price at the walk-through') === false && strpos($llms_txt, 'Starting at') === false && strpos($llms_txt, '$850') === false && strpos($llms_txt, 'Hold a Date') !== false, 'llms.txt has no rental price');
     $check = brb_walk_checklist_hold_line();
     brb_t(strpos($check, 'after your walk-through') === false && strpos($check, 'no walk-through is needed') !== false, 'checklist hold line is first-time / returning');
     $faq_pay = brb_walk_faq_swap(brb_faq_markup());
@@ -368,9 +352,32 @@ try {
         foreach ([false, true] as $det) {
             $GLOBALS['brb_chat_detail'] = $det;
             $a = (string) brb_chat_answer($q, [], $det)['reply'];
-            brb_t(substr_count($a, 'We quote your exact price') === 1 && strpos($a, 'Starting at') === false && strpos($nr($a), '$850') === false, 'chat ' . ($det ? 'detail' : 'short') . ' "' . $q . '" says the quote once and has no rental amount');
+            brb_t($walter_ok($a) && substr_count($a, $START) === 1, 'chat ' . ($det ? 'detail' : 'short') . ' "' . $q . '" gives the Walter price answer once');
         }
     }
+    foreach ([false, true] as $det) {
+        $GLOBALS['brb_chat_detail'] = $det;
+        foreach (['What are your rates?', 'What is the price for a Saturday?', 'How much is a Tuesday in March?', 'Price for a wedding?', 'Is there a card fee?', 'Can I get a discount?'] as $q) {
+            $a = (string) brb_chat_answer($q, [], $det)['reply'];
+            brb_t(strpos($a, $START) !== false && strpos($ns($a), '$') === false && $no_range($a) && strpos($a, '3%') === false && strpos($a, 'we\'ll call you to talk it through') !== false, 'Walter ' . ($det ? 'detail' : 'short') . ' "' . $q . '": Prices start at $850 and we will call, no $1,400, 3% or range');
+        }
+        foreach (['Can I book a tour?', 'How does the walk-through work?'] as $q) {
+            $a = (string) brb_chat_answer($q, [], $det)['reply'];
+            brb_t(strpos($a, '$') === false && $no_range($a), 'Walter ' . ($det ? 'detail' : 'short') . ' "' . $q . '": tour answer has no price or range');
+        }
+    }
+    foreach (['Show me the open dates', 'Is anything open in March?'] as $q) {
+        $a = (string) brb_chat_answer($q)['reply'];
+        brb_t(stripos($a, "each date's price") === false && strpos($a, '$') === false, 'Walter "' . $q . '": no per-date price and no claim the calendar shows prices');
+    }
+    foreach ([0, 1, 2] as $mo) {
+        $mm = brb_now()->modify('first day of +' . $mo . ' month')->format('Y-m');
+        $rq = new WP_REST_Request('GET', '/brb/v1/availability'); $rq->set_param('month', $mm);
+        $rs = rest_do_request($rq)->get_data();
+        brb_t(($rs['pricing'] ?? '') === 'walkthrough' && !array_filter($rs['days'] ?? [], function ($x) { return array_key_exists('price', $x); }), 'availability ' . $mm . ': pricing=walkthrough and no per-day price field');
+    }
+    $book_html = (string) do_shortcode('[boardroom_booking]');
+    brb_t(strpos($book_html, '$850') === false && strpos($book_html, $START) === false && $no_range($book_html) && strpos($book_html, 'data-price') === false, 'rendered Book page shortcode shows no price at all');
     $GLOBALS['brb_chat_detail'] = false;
     $o2 = get_option('brb_settings'); $sp_keep = $o2['starting_price'] ?? '850';
     $o2['starting_price'] = '1200'; update_option('brb_settings', $o2);

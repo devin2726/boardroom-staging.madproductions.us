@@ -616,7 +616,7 @@ function brb_chat_food_line() {
     return $line;
 }
 function brb_chat_no_date_price() {
-    if (function_exists('brb_walkthrough_mode') && brb_walkthrough_mode()) return brb_walk_price_line() . ' Send a Hold a Date request.';
+    if (function_exists('brb_walkthrough_mode') && brb_walkthrough_mode()) return brb_chat_walk_price_answer();
     $text = function_exists('brb_faq_price_html') ? trim(wp_strip_all_tags(brb_faq_price_html())) : 'Sunday to Thursday from $850. The price for your date is on the calendar.';
     return $text . ' Tell me a date and I\'ll show its calendar price.';
 }
@@ -1122,12 +1122,12 @@ function brb_chat_specific_text($text) {
     if (preg_match('/\bdiscount\b|haggle|best price|cheaper|% off|percent off|promo|\bcode\b|secret\s+\w+\s+rate/', $t)) {
         if (preg_match('/nonprofit|military/', $t)) $bits[] = 'Please contact us directly to discuss nonprofit or military discounts.';
         $bits[] = (function_exists('brb_walkthrough_mode') && brb_walkthrough_mode())
-            ? 'I can\'t apply or confirm discount codes. ' . brb_walk_rate_range_sentence() . ' We confirm your exact price in writing.'
+            ? 'I can\'t apply or confirm discount codes. ' . brb_chat_walk_price_answer()
             : 'I can\'t apply or confirm discount codes. Prices are the calendar rate.';
     }
     if (preg_match('/why .{0,24}price|price change|one date more/', $t)) {
         $bits[] = (function_exists('brb_walkthrough_mode') && brb_walkthrough_mode())
-            ? brb_walk_rate_range_sentence() . ' We confirm your exact price in writing.'
+            ? brb_chat_walk_price_answer()
             : brb_chat_estimate_phrase();
     }
     if (preg_match('/overnight|sleep over|crash there|\bhotel\b|check-in/', $t)) {
@@ -1437,10 +1437,8 @@ function brb_chat_place_text($with_checks) {
 function brb_chat_walk_payment_text($include_checks = false) {
     // 2.5.93: a check question gets the address first; the walk-through line trails and the range is dropped.
     if ($include_checks) return brb_check_sentence() . ' We go over your price and other payment details at the walk-through for first-time renters, or when we reach out if you\'ve rented with us before.' . (brb_chat_detail() ? '' : ' Want more details?');
-    $text = brb_walk_rate_range_sentence() . ' We quote your exact price and go over payment details, including how to pay, at the walk-through for first-time renters, or when we reach out if you\'ve rented with us before. After you approve the quote, we send an invoice. See ' . home_url('/terms/') . '.';
-    if ($include_checks) $text .= ' ' . brb_check_sentence();
-    if (brb_chat_detail()) return $text;
-    return brb_walk_rate_range_sentence() . ' We quote your exact price and go over payment details at the walk-through for first-time renters, or when we reach out if you\'ve rented with us before. Want more details?';
+    // 2.5.109 (Max, Dec 4, 2026, 12:12 PM CT): deposit, fee and how-to-pay questions get the one price answer.
+    return brb_chat_walk_price_answer();
 }
 function brb_chat_cancel_text() {
     if (function_exists('brb_walkthrough_mode') && brb_walkthrough_mode()) {
@@ -1906,6 +1904,11 @@ function brb_chat_answer($message, $history = [], $detail = null) {
     }
     if ($quotable && brb_quote_prices_enabled() && in_array('availability', $intents, true) && !in_array('pricing', $intents, true) && !in_array('rules', $intents, true)) {
         $intents[] = 'pricing';
+    }
+    // 2.5.109 (Max, Dec 4, 2026, 12:12 PM CT): a date-price question ("How much is a Tuesday in March?") gets only the price answer.
+    if (function_exists('brb_walkthrough_mode') && brb_walkthrough_mode() && (brb_chat_asks_price($message) || brb_chat_asks_price($norm))
+        && (brb_chat_wants_date_search($message) || brb_chat_wants_date_search($norm))) {
+        return brb_chat_finish(brb_chat_walk_price_answer(), false, 'pricing');
     }
     if (brb_chat_wants_date_search($message) || brb_chat_wants_date_search($norm)) {
         $ask = brb_chat_wants_date_search($message) ? $message : $norm;

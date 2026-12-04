@@ -3,7 +3,7 @@ add_action('after_setup_theme', function () {
     add_theme_support('title-tag'); add_theme_support('post-thumbnails'); add_theme_support('custom-logo');
     register_nav_menus(['primary' => 'Primary', 'footer' => 'Footer']);
 });
-function br_ver() { return '1.2.54'; }
+function br_ver() { return '1.2.53'; }
 add_action('wp_enqueue_scripts', function () {
     wp_enqueue_style('boardroom', get_stylesheet_uri(), [], br_ver());
     wp_enqueue_script('boardroom', get_template_directory_uri() . '/assets/site.js', [], br_ver(), true);
@@ -437,9 +437,9 @@ function br_seo_pages() {
     // 1.2.53: walk-through flow first-time / returning wording (Les QA round 7, Nov 25, 2026).
     // Bookings > Settings > Booking flow = old flow brings the lines above back unchanged.
     if (function_exists('brb_walkthrough_mode') && brb_walkthrough_mode()) {
-        $pages['home']['description'] = 'The Boardroom is a party and event venue in Moline, IL, in the Quad Cities. Full days are $850 Sunday through Thursday and $1,400 Friday and Saturday, plus a 3% card fee. Hold a date online.';
-        $pages['reserve-the-boardroom-quad-cities']['description'] = 'Hold a date at The Boardroom in Moline. Full days are $850 Sunday through Thursday and $1,400 Friday and Saturday, plus a 3% card fee. Nothing is charged to request. First-time renters come in for a walk-through.';
-        $pages['holiday-party-venue-quad-cities']['description'] = 'Planning a holiday party in the Quad Cities? The Boardroom in Moline, IL hosts up to 80 guests. Full days are $850 Sunday through Thursday and $1,400 Friday and Saturday. See open dates on our calendar.';
+        $pages['home']['description'] = 'The Boardroom is a party and event venue in Moline, IL, in the Quad Cities. Hold a date online. First-time renters come in for a walk-through, where we quote your price. If you\'ve rented with us before, you can simply place a tentative hold.';
+        $pages['reserve-the-boardroom-quad-cities']['description'] = 'Hold a date at The Boardroom in Moline. Nothing is charged. We place a tentative hold. First-time renters come in for a walk-through, where we quote your price. If you\'ve rented with us before, you can simply place a tentative hold.';
+        $pages['holiday-party-venue-quad-cities']['description'] = 'Planning a holiday party in the Quad Cities? The Boardroom in Moline, IL hosts up to 80 guests. See open dates on our calendar.';
     }
     return $pages;
 }
