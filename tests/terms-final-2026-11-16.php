@@ -37,7 +37,7 @@ $saved_opt = get_option('brb_settings');
 $saved_ver = get_option('brb_version');
 try {
     brb_t(defined('BRB_VER') && version_compare(BRB_VER, '2.5.80', '>'), 'plugin version is above 2.5.80');
-    brb_t(function_exists('br_ver') && br_ver() === '1.2.53' && strpos((string) file_get_contents(get_template_directory() . '/style.css', false, null, 0, 400), 'Version: 1.2.53') !== false, 'theme version is 1.2.53 (after 1.2.51) in br_ver() and style.css');
+    brb_t(function_exists('br_ver') && br_ver() === '1.2.54' && strpos((string) file_get_contents(get_template_directory() . '/style.css', false, null, 0, 400), 'Version: 1.2.54') !== false, 'theme version is 1.2.54 (after 1.2.51) in br_ver() and style.css');
 
     $seo_check = br_seo_pages();
     brb_t($seo_check['faq']['description'] === 'Answers about booking, hours, food and drink, capacity (up to 80 guests), and cancellation at The Boardroom, a party and event venue in Moline, IL.' && strlen($seo_check['faq']['description']) === 147, 'FAQ meta description is the approved 147-character text');

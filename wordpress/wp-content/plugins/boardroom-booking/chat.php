@@ -463,7 +463,7 @@ function brb_chat_intents($text) {
         'availability' => ['available', 'availability', 'blackout', 'is the date', 'is a date', 'date open', 'dates open', 'check dates', 'check availability', 'open on', 'free on', 'reserved'],
         'amenities' => ['amenit*', 'wifi', 'wi-fi', 'parking', 'pool table', 'kitchen', 'fridge', 'sound system', 'air conditioning', 'what is included', 'what do you have', 'television', 'restroom', 'bathroom'],
         'rules' => ['rule*', 'overnight', 'cook*', 'stove', 'stovetop', 'tap', 'byob', 'liquor', 'alcohol', 'insurance', 'decorat*', 'garbage', 'trash', 'occupan*', '75', 'not set up', 'clean*', 'allowed'],
-        'pricing' => ['price*', 'cost*', 'how much', 'rate', 'estimate*', 'quote*'],
+        'pricing' => ['price*', 'cost*', 'how much', 'rate', 'rates', 'estimate*', 'quote*'],
         'payment' => ['deposit', 'check', 'payment', 'pay', 'card', 'fee', 'non-refundable', 'stripe'],
         'book' => ['book*', 'reserve a', 'request a date', 'hold a date', 'how do i reserve', 'how to reserve'],
         'tour' => ['tour', 'visit', 'see the space', 'walk through', 'walk-through'],
@@ -583,6 +583,11 @@ function brb_chat_legal_refusal() {
 
 function brb_chat_estimate_phrase() {
     return 'That\'s the calendar price for that date. We confirm the final price in writing.';
+}
+/** "with each date's price" is only true in the old calendar flow. The walk-through calendar shows no per-date price. */
+function brb_chat_calendar_lead() {
+    if (function_exists('brb_walkthrough_mode') && brb_walkthrough_mode()) return 'Here\'s our calendar: ';
+    return 'Here\'s our calendar, with each date\'s price: ';
 }
 function brb_chat_reserved_sentence() {
     if (function_exists('brb_walkthrough_mode') && brb_walkthrough_mode()) return 'A Hold a Date request places a tentative hold on your date. ' . brb_walk_first_time_line();
@@ -969,14 +974,14 @@ function brb_chat_date_search_reply($text) {
                 list($near_bits) = brb_chat_suggestion_bits($nearest);
                 $line .= ' The nearest open dates are outside that period: ' . brb_chat_join_bits($near_bits) . '.';
             } else {
-                $line .= ' Here\'s our calendar, with each date\'s price: ' . $calendar;
+                $line .= ' ' . brb_chat_calendar_lead() . $calendar;
             }
             return $line;
         }
         $none = preg_match('/\bpartly[\s-]?booked\b|\bpartially booked\b/', $t)
             ? 'I don\'t see a partly booked day in that window.'
             : 'I don\'t see an open date in that window.';
-        return $none . ' Here\'s our calendar, with each date\'s price: ' . $calendar;
+        return $none . ' ' . brb_chat_calendar_lead() . $calendar;
     }
     $shown = $rows;
     if (!empty($window['explicit']) && empty($window['cheapest'])) $shown = array_slice($rows, 0, max(1, (int) $window['limit']));
@@ -1005,7 +1010,7 @@ function brb_chat_join_bits($items) {
 }
 function brb_chat_availability_text($parsed) {
     if (!empty($parsed['too_long'])) return 'I can check up to 14 days at a time. Try a shorter range?';
-    $ask = 'Tell me a date, like next Saturday or Dec 12, and I\'ll check it. Here\'s our calendar, with each date\'s price: ' . brb_book_url() . '#brb-cal';
+    $ask = 'Tell me a date, like next Saturday or Dec 12, and I\'ll check it. ' . brb_chat_calendar_lead() . brb_book_url() . '#brb-cal';
     if (empty($parsed['dates']) && !empty($parsed['invalid'])) return 'I couldn\'t find that date. ' . $ask;
     if (empty($parsed['dates'])) return $ask;
     $lines = [];
@@ -1028,6 +1033,7 @@ function brb_chat_availability_text($parsed) {
 }
 
 function brb_chat_price_for_dates($parsed) {
+    if (!empty($parsed['too_long']) && function_exists('brb_walkthrough_mode') && brb_walkthrough_mode()) return brb_chat_no_date_price();
     if (!empty($parsed['too_long'])) return 'I can estimate up to 14 days at a time. Please give me a shorter range. ' . brb_chat_estimate_phrase();
     if (empty($parsed['dates'])) return brb_chat_no_date_price();
     if (function_exists('brb_walkthrough_mode') && brb_walkthrough_mode()) return brb_chat_no_date_price();
@@ -1115,10 +1121,14 @@ function brb_chat_specific_text($text) {
     }
     if (preg_match('/\bdiscount\b|haggle|best price|cheaper|% off|percent off|promo|\bcode\b|secret\s+\w+\s+rate/', $t)) {
         if (preg_match('/nonprofit|military/', $t)) $bits[] = 'Please contact us directly to discuss nonprofit or military discounts.';
-        $bits[] = 'I can\'t apply or confirm discount codes. Prices are the calendar rate.';
+        $bits[] = (function_exists('brb_walkthrough_mode') && brb_walkthrough_mode())
+            ? 'I can\'t apply or confirm discount codes. ' . brb_walk_rate_range_sentence() . ' We confirm your exact price in writing.'
+            : 'I can\'t apply or confirm discount codes. Prices are the calendar rate.';
     }
     if (preg_match('/why .{0,24}price|price change|one date more/', $t)) {
-        $bits[] = brb_chat_estimate_phrase();
+        $bits[] = (function_exists('brb_walkthrough_mode') && brb_walkthrough_mode())
+            ? brb_walk_rate_range_sentence() . ' We confirm your exact price in writing.'
+            : brb_chat_estimate_phrase();
     }
     if (preg_match('/overnight|sleep over|crash there|\bhotel\b|check-in/', $t)) {
         $bits[] = 'No overnight stays. The Boardroom is an event space only.';
@@ -1427,10 +1437,10 @@ function brb_chat_place_text($with_checks) {
 function brb_chat_walk_payment_text($include_checks = false) {
     // 2.5.93: a check question gets the address first; the walk-through line trails and the range is dropped.
     if ($include_checks) return brb_check_sentence() . ' We go over your price and other payment details at the walk-through for first-time renters, or when we reach out if you\'ve rented with us before.' . (brb_chat_detail() ? '' : ' Want more details?');
-    $text = 'We quote your exact price and go over payment details, including how to pay, at the walk-through for first-time renters, or when we reach out if you\'ve rented with us before. After you approve the quote, we send an invoice. See ' . home_url('/terms/') . '.';
+    $text = brb_walk_rate_range_sentence() . ' We quote your exact price and go over payment details, including how to pay, at the walk-through for first-time renters, or when we reach out if you\'ve rented with us before. After you approve the quote, we send an invoice. See ' . home_url('/terms/') . '.';
     if ($include_checks) $text .= ' ' . brb_check_sentence();
     if (brb_chat_detail()) return $text;
-    return 'We quote your exact price and go over payment details at the walk-through for first-time renters, or when we reach out if you\'ve rented with us before. Want more details?';
+    return brb_walk_rate_range_sentence() . ' We quote your exact price and go over payment details at the walk-through for first-time renters, or when we reach out if you\'ve rented with us before. Want more details?';
 }
 function brb_chat_cancel_text() {
     if (function_exists('brb_walkthrough_mode') && brb_walkthrough_mode()) {
